@@ -21,7 +21,7 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Apply App Icon, Name & Auto-Fix Legacy Agora
+      - name: Apply App Icon, Name & Auto-Fix Legacy Code
         run: |
           sudo apt-get update && sudo apt-get install -y imagemagick
           for dir in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
@@ -32,6 +32,7 @@ jobs:
           rm -rf app/src/main/res/mipmap-anydpi-v26
           find app/src/main/res -name "strings.xml" -exec sed -i 's/<string name="app_name">.*<\/string>/<string name="app_name">Nestroflox<\/string>/g' {} +
           sed -i 's/.*unsendChatMessage.*/\/\/ unsendChatMessage disabled/g' app/src/main/java/com/example/ui/screens/chat/ChatConversationScreen.kt
+          sed -i '1i @file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)' app/src/main/java/com/example/ui/screens/chat/ChatConversationScreen.kt
           cat << 'EOF' > app/src/main/java/com/example/service/AgoraRtcManager.kt
           package com.example.service
           import android.content.Context
@@ -119,7 +120,7 @@ jobs:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           TRUECALLER_CLIENT_ID: ${{ secrets.TRUECALLER_CLIENT_ID }}
         run: |
-          gradle assembleRelease bundleRelease
+          gradle assembleRelease bundleRelease --stacktrace
 
       - name: Upload Release APK (For Phone, Uptodown, APKPure)
         uses: actions/upload-artifact@v4
