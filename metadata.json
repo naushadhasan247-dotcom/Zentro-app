@@ -1,0 +1,6 @@
+{
+  "name": "Nestroflox",
+  "description": "Nestroflox Enterprise Studio with strict Supabase Auth, VIP verification, ExoPlayer 4K Reels, 3D Story Camera, realtime chat, native WebRTC calling, and Gemini AI.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">Nestroflox</string>
+    <string name="ADMOB">$ADMOB</string>
+    <string name="AGORA">$AGORA</string>
+    <string name="INSTA">$INSTA</string>
+    <string name="FACEBOOK">$FACEBOOK</string>
+    <string name="admob">$ADMOB</string>
+    <string name="agora">$AGORA</string>
+    <string name="insta">$INSTA</string>
+    <string name="facebook">$FACEBOOK</string>
+</resources>
