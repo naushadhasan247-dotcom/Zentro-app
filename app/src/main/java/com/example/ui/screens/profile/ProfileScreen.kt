@@ -64,7 +64,6 @@ fun ProfileScreen(
     val clipboardManager = LocalClipboardManager.current
 
     val freeFireUidState by viewModel.freeFireUid.collectAsState()
-    val gamingUidLikes by viewModel.gamingUidLikes.collectAsState()
     var gamingUid by remember(freeFireUidState) { mutableStateOf(freeFireUidState) }
     var isEditingUid by remember { mutableStateOf(false) }
 
@@ -162,7 +161,7 @@ fun ProfileScreen(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 // HIDDEN ADMIN CONTROL PANEL BUTTON (Strictly for noushadalam5507@gmail.com)
-                if (currentUser.isVipAdmin || currentUser.email.trim().lowercase() == User.VIP_EMAIL.lowercase()) {
+                if (currentUser.isVipAdmin) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = Color(0xFF261808),
@@ -314,7 +313,7 @@ fun ProfileScreen(
                                             fontWeight = FontWeight.Bold,
                                             color = Color.White
                                         )
-                                        if (currentUser.isVipAdmin || currentUser.email.trim().lowercase() == User.VIP_EMAIL.lowercase()) {
+                                        if (currentUser.isVipAdmin) {
                                             Spacer(modifier = Modifier.width(4.dp))
                                             Text(
                                                 text = "👑",
@@ -652,14 +651,7 @@ fun ProfileScreen(
                         Spacer(modifier = Modifier.height(10.dp))
 
                         // 3-Column Square Grid
-                        val gridItems = listOf(
-                            com.example.R.drawable.zentro_chat_bg,
-                            com.example.R.drawable.zentro_vip_hero,
-                            com.example.R.drawable.zentro_chat_bg_neon_1790793635683,
-                            com.example.R.drawable.ic_zentro_logo,
-                            com.example.R.drawable.zentro_vip_hero,
-                            com.example.R.drawable.zentro_chat_bg
-                        )
+                        val gridItems = emptyList<Int>()
 
                         for (rowIdx in 0 until (gridItems.size + 2) / 3) {
                             Row(
@@ -1203,48 +1195,6 @@ fun ProfileScreen(
                                 }
 
                                 Spacer(modifier = Modifier.height(8.dp))
-
-                                // Real Gaming UID Profile Likes Live Stats Row
-                                Surface(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = Color(0xFF141930),
-                                    border = androidx.compose.foundation.BorderStroke(0.8.dp, Color(0xFF00E5FF).copy(alpha = 0.4f))
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(
-                                                imageVector = Icons.Default.Favorite,
-                                                contentDescription = "Likes",
-                                                tint = Color(0xFFFF2A85),
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = "Profile Likes:",
-                                                fontSize = 11.sp,
-                                                color = Color(0xFFC7CDDE)
-                                            )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text(
-                                                text = "$gamingUidLikes",
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Black,
-                                                color = Color(0xFF00E5FF)
-                                            )
-                                        }
-                                        Text(
-                                            text = "⚡ Real Server Synced",
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color(0xFF00E676)
-                                        )
-                                    }
-                                }
                             }
                         }
 
