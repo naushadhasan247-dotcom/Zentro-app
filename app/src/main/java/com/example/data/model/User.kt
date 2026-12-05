@@ -35,9 +35,6 @@ data class User(
         const val VIP_EMAIL = "noushadalam5507@gmail.com"
         const val VIP_NAME = "MD नौशाद आलम"
         const val VIP_USERNAME = "noushadalam5507"
-        const val VIP_FOLLOWERS = "100M"
-        const val VIP_FOLLOWING = "1"
-        const val VIP_POSTS = "542"
         const val VIP_BIO = "Founder & VIP Global Administrator of Nestroflox • Silicon Systems Architect"
 
         fun formatFollowers(raw: Long): String {
@@ -49,9 +46,9 @@ data class User(
             }
         }
 
-        fun createProfile(email: String, customName: String? = null): User {
+        fun createProfile(email: String, customName: String? = null, verified: Boolean = false): User {
             val normalized = email.trim().lowercase()
-            return if (AppConfig.isAdminEmail(normalized)) {
+            return if (verified && AppConfig.isAdminEmail(normalized)) {
                 User(
                     id = "vip_admin_naushad",
                     email = normalized,
@@ -60,12 +57,12 @@ data class User(
                     bio = VIP_BIO,
                     avatarUrl = "zentro_vip_hero",
                     isVerified = true,
-                    followersDisplay = VIP_FOLLOWERS,
-                    followingDisplay = VIP_FOLLOWING,
-                    postsDisplay = VIP_POSTS,
-                    rawFollowers = 100_000_000L,
-                    rawFollowing = 1L,
-                    rawPosts = 542L,
+                    followersDisplay = "0",
+                    followingDisplay = "0",
+                    postsDisplay = "0",
+                    rawFollowers = 0L,
+                    rawFollowing = 0L,
+                    rawPosts = 0L,
                     isVipAdmin = true,
                     isPrivate = false,
                     isPro = true,
