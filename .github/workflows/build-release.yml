@@ -52,7 +52,7 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y imagemagick
           python3 - << 'PY'
-          import os
+          import os, re
           def c(k, d):
               v = (os.environ.get("RAW_" + k) or d)
               return v.replace("\r", "").replace("\n", "").replace('"', "").replace("\\", "").strip()
@@ -87,15 +87,38 @@ jobs:
               "INSTA": "none",
           }
 
+          extra_keys = []
+          if os.path.exists(".env.example"):
+              for line in open(".env.example"):
+                  line = line.strip()
+                  if not line or line.startswith("#") or "=" not in line:
+                      continue
+                  k = line.split("=", 1)[0].strip()
+                  if re.fullmatch(r"[A-Z0-9_]+", k) and k not in vals and "TEST_MODE" not in k:
+                      extra_keys.append(k)
+
           with open(os.environ["GITHUB_ENV"], "a") as env_f:
               for k, v in vals.items():
                   env_f.write(f"{k}={v}\n")
 
-          fields = [f'buildConfigField("String", "{k}", "\\"{v}\\"")' for k, v in vals.items()]
+          with open(".env", "w") as ef:
+              for k, v in vals.items():
+                  ef.write(f"{k}={v}\n")
+              for k in extra_keys:
+                  ef.write(f"{k}=none\n")
+
+          def kq(v):
+              return v.replace("$", "\\$")
+
+          fields = [f'buildConfigField("String", "{k}", "\\"{kq(v)}\\"")' for k, v in vals.items()]
+          pairs = ",\n".join(f'            "{k}" to "{kq(v)}"' for k, v in vals.items())
           block = ["", "// CI override: final BuildConfig values", "android {", "    defaultConfig {"]
           block += ["        " + x for x in fields] + ["    }", "    buildTypes {", '        getByName("release") {']
           block += ["            " + x for x in fields] + ["        }", '        getByName("debug") {']
           block += ["            " + x for x in fields] + ["        }", "    }", "}", ""]
+          block += ["androidComponents {", "    onVariants { variant ->", "        mapOf(", pairs, "        ).forEach { (k, v) ->"]
+          block += ['            variant.buildConfigFields?.put(k, com.android.build.api.variant.BuildConfigField("String", "\\"" + v + "\\"", "CI"))']
+          block += ["        }", "    }", "}", ""]
           with open("app/build.gradle.kts", "a") as f:
               f.write("\n".join(block))
           PY
@@ -166,10 +189,14 @@ jobs:
           ) { onBack() }
           EOF
 
-      - name: Show gradle BuildConfig lines (debug)
+      - name: Debug - what sets BuildConfig
         run: |
-          grep -n -B2 -A6 "forEach" app/build.gradle.kts | head -60
-          tail -12 app/build.gradle.kts
+          echo "--- .env.example keys ---"
+          sed 's/=.*/=<hidden>/' .env.example | head -50 || true
+          echo "--- gradle: secrets / onVariants ---"
+          grep -n "secrets\|onVariants\|androidComponents\|buildConfigFields" app/build.gradle.kts | head -30
+          echo "--- .env keys ---"
+          sed 's/=.*/=<hidden>/' .env | head -50
 
       - name: Generate Release Keystore
         run: |
