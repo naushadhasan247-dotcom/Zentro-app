@@ -159,7 +159,7 @@ class AlexaAiManager {
             }
             systemNav == "NAV_PROFILE" -> {
                 onNavigate?.invoke("profile")
-                "Opening VIP Admin profile for MD Naushad Alam (100M verified ceiling)."
+                "Opening VIP Admin profile for MD Naushad Alam."
             }
             systemNav == "NAV_SETTINGS" -> {
                 onNavigate?.invoke("settings")

@@ -10,8 +10,6 @@ import com.google.android.gms.ads.AdRequest
 import com.google.android.gms.ads.FullScreenContentCallback
 import com.google.android.gms.ads.LoadAdError
 import com.google.android.gms.ads.MobileAds
-import com.google.android.gms.ads.interstitial.InterstitialAd
-import com.google.android.gms.ads.interstitial.InterstitialAdLoadCallback
 import com.google.android.gms.ads.rewarded.RewardedAd
 import com.google.android.gms.ads.rewarded.RewardedAdLoadCallback
 import com.startapp.sdk.adsbase.Ad
@@ -75,6 +73,7 @@ class AdMobManager(private val app: Application) {
         if (BuildConfig.STARTIO_APP_ID.isNotBlank()) {
             try {
                 StartAppSDK.init(app, BuildConfig.STARTIO_APP_ID, false)
+                StartAppAd.disableSplash() // no automatic ad when the app opens
                 StartAppSDK.setTestAdsEnabled(BuildConfig.ADS_TEST_MODE)
                 startIoReady = true
             } catch (e: Throwable) {
@@ -210,61 +209,6 @@ class AdMobManager(private val app: Application) {
             override fun onUnityAdsFailedToLoad(placementId: String?, error: UnityAds.UnityAdsLoadError?, message: String?) {
                 fail("$error $message")
             }
-        })
-    }
-
-    // -------------------------------------------------------------- interstitial
-
-    /** Shows an interstitial from the first network that has one; [onDismiss] always runs afterwards. */
-    fun showInterstitialAd(onDismiss: () -> Unit) {
-        val act = activity
-        if (act == null) { onDismiss(); return }
-
-        fun viaUnity() {
-            if (!unityReady) { onDismiss(); return }
-            val placement = BuildConfig.UNITY_INTERSTITIAL_PLACEMENT
-            UnityAds.load(placement, object : IUnityAdsLoadListener {
-                override fun onUnityAdsAdLoaded(placementId: String?) {
-                    UnityAds.show(act, placement, UnityAdsShowOptions(), object : IUnityAdsShowListener {
-                        override fun onUnityAdsShowFailure(placementId: String?, error: UnityAds.UnityAdsShowError?, message: String?) = onDismiss()
-                        override fun onUnityAdsShowStart(placementId: String?) {}
-                        override fun onUnityAdsShowClick(placementId: String?) {}
-                        override fun onUnityAdsShowComplete(placementId: String?, state: UnityAds.UnityAdsShowCompletionState?) = onDismiss()
-                    })
-                }
-
-                override fun onUnityAdsFailedToLoad(placementId: String?, error: UnityAds.UnityAdsLoadError?, message: String?) = onDismiss()
-            })
-        }
-
-        fun viaStartIo() {
-            if (!startIoReady) { viaUnity(); return }
-            val ad = StartAppAd(act)
-            ad.loadAd(StartAppAd.AdMode.AUTOMATIC, object : AdEventListener {
-                override fun onReceiveAd(p0: Ad) {
-                    ad.showAd(object : AdDisplayListener {
-                        override fun adHidden(p0: Ad?) = onDismiss()
-                        override fun adDisplayed(p0: Ad?) {}
-                        override fun adClicked(p0: Ad?) {}
-                        override fun adNotDisplayed(p0: Ad?) = onDismiss()
-                    })
-                }
-
-                override fun onFailedToReceiveAd(p0: Ad?) = viaUnity()
-            })
-        }
-
-        if (BuildConfig.ADMOB_INTERSTITIAL_UNIT_ID.isBlank()) { viaStartIo(); return }
-        InterstitialAd.load(act, BuildConfig.ADMOB_INTERSTITIAL_UNIT_ID, AdRequest.Builder().build(), object : InterstitialAdLoadCallback() {
-            override fun onAdLoaded(ad: InterstitialAd) {
-                ad.fullScreenContentCallback = object : FullScreenContentCallback() {
-                    override fun onAdDismissedFullScreenContent() = onDismiss()
-                    override fun onAdFailedToShowFullScreenContent(error: AdError) = onDismiss()
-                }
-                ad.show(act)
-            }
-
-            override fun onAdFailedToLoad(error: LoadAdError) = viaStartIo()
         })
     }
 
