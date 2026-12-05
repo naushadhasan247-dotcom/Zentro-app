@@ -78,55 +78,13 @@ fun FeedScreen(
 
     // Clean Feed Posts List
     val postsList = remember {
-        mutableStateListOf(
-            FeatPost(
-                id = "p1",
-                authorName = "MD Naushad Alam",
-                authorHandle = "noushadalam5507",
-                timeAgo = "14m",
-                avatarRes = com.example.R.drawable.zentro_vip_hero,
-                mediaRes = com.example.R.drawable.zentro_chat_bg,
-                caption = "Official Nestroflox 2026 Native Architecture release. Pure performance, 120Hz fluid rendering, and quantum encrypted messaging. 🚀",
-                likesCount = 28410L,
-                commentsCount = 1420,
-                isVip = true
-            ),
-            FeatPost(
-                id = "p2",
-                authorName = "Zoya Mirza",
-                authorHandle = "zoyamirza",
-                timeAgo = "2h",
-                avatarRes = com.example.R.drawable.zentro_vip_hero,
-                mediaRes = com.example.R.drawable.zentro_vip_hero,
-                caption = "Minimalist aesthetic captures from the silicon studio. Clean dark luxury themes forever. ✨",
-                likesCount = 14200L,
-                commentsCount = 385,
-                isVip = false
-            ),
-            FeatPost(
-                id = "p3",
-                authorName = "Karan Sharma",
-                authorHandle = "karan_apex",
-                timeAgo = "5h",
-                avatarRes = com.example.R.drawable.zentro_vip_hero,
-                mediaRes = com.example.R.drawable.zentro_chat_bg_neon_1790793635683,
-                caption = "Late night engineering sessions. 4K real-time audio/video matrix integrated seamlessly. ⚡",
-                likesCount = 9850L,
-                commentsCount = 210,
-                isVip = false
-            )
-        )
+        mutableStateListOf<FeatPost>()
     }
 
     // Clean Minimal Stories
     val stories = remember {
         listOf(
-            FeedStory("s1", "Your story", com.example.R.drawable.zentro_vip_hero, hasUnseenStory = false),
-            FeedStory("s2", "alina_cyber", com.example.R.drawable.zentro_vip_hero),
-            FeedStory("s3", "zoyamirza", com.example.R.drawable.zentro_vip_hero),
-            FeedStory("s4", "karan_apex", com.example.R.drawable.zentro_vip_hero),
-            FeedStory("s5", "priya_art", com.example.R.drawable.zentro_vip_hero),
-            FeedStory("s6", "rohit_vfx", com.example.R.drawable.zentro_vip_hero)
+            FeedStory("s1", "Your story", com.example.R.drawable.zentro_vip_hero, hasUnseenStory = false)
         )
     }
 
