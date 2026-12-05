@@ -1,0 +1,76 @@
+name: Build Nestroflox Release APK & AAB
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Apply App Icon & Nestroflox Name
+        run: |
+          sudo apt-get update && sudo apt-get install -y imagemagick
+          for dir in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
+            mkdir -p app/src/main/res/$dir
+            convert app_icon.png -resize 192x192 app/src/main/res/$dir/ic_launcher.png
+            convert app_icon.png -resize 192x192 app/src/main/res/$dir/ic_launcher_round.png
+          done
+          rm -rf app/src/main/res/mipmap-anydpi-v26
+          find app/src/main/res -name "strings.xml" -exec sed -i 's/<string name="app_name">.*<\/string>/<string name="app_name">Nestroflox<\/string>/g' {} +
+
+      - name: Generate Release Keystore
+        run: |
+          keytool -genkeypair -v -keystore my-upload-key.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000 -storepass nestroflox123 -keypass nestroflox123 -dname "CN=Nestroflox, OU=App, O=ArshFaris, L=Sariya, S=JH, C=IN"
+
+      - name: Build Signed Release APK & Play Store AAB
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+          STORE_PASSWORD: nestroflox123
+          KEY_PASSWORD: nestroflox123
+          VERSION_CODE: ${{ github.run_number }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          CLOUDINARY_CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
+          CLOUDINARY_UPLOAD_PRESET: ${{ secrets.CLOUDINARY_UPLOAD_PRESET }}
+          TURN_URL: ${{ secrets.TURN_URL }}
+          TURN_USERNAME: ${{ secrets.TURN_USERNAME }}
+          TURN_CREDENTIAL: ${{ secrets.TURN_CREDENTIAL }}
+          ADMOB_APP_ID: ${{ secrets.ADMOB_APP_ID }}
+          ADMOB_REWARDED_UNIT_ID: ${{ secrets.ADMOB_REWARDED_UNIT_ID }}
+          ADMOB_INTERSTITIAL_UNIT_ID: ${{ secrets.ADMOB_INTERSTITIAL_UNIT_ID }}
+          STARTIO_APP_ID: ${{ secrets.STARTIO_APP_ID }}
+          UNITY_GAME_ID: ${{ secrets.UNITY_GAME_ID }}
+          UNITY_REWARDED_PLACEMENT: ${{ secrets.UNITY_REWARDED_PLACEMENT }}
+          UNITY_INTERSTITIAL_PLACEMENT: ${{ secrets.UNITY_INTERSTITIAL_PLACEMENT }}
+          FACEBOOK_APP_ID: ${{ secrets.FACEBOOK_APP_ID }}
+          FACEBOOK_CLIENT_TOKEN: ${{ secrets.FACEBOOK_CLIENT_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          TRUECALLER_CLIENT_ID: ${{ secrets.TRUECALLER_CLIENT_ID }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease bundleRelease
+
+      - name: Upload Release APK (For Phone, Uptodown, APKPure)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nestroflox-Release-APK
+          path: app/build/outputs/apk/release/*.apk
+
+      - name: Upload Release AAB (For Google Play Store)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nestroflox-PlayStore-AAB
+          path: app/build/outputs/bundle/release/*.aab
