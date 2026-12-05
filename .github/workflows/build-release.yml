@@ -45,7 +45,7 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y imagemagick
           python3 - << 'PY'
-          import os, re
+          import os, json
           vals = {
               "SUPABASE_URL": os.environ.get("SUPABASE_URL") or "https://supabase.co",
               "SUPABASE_ANON_KEY": os.environ.get("SUPABASE_ANON_KEY") or "sb_publishable_IyHGcfHK8u-YLJxnHvuOTQ_BR2l5nUh",
@@ -80,7 +80,8 @@ jobs:
               for k, v in vals.items():
                   if f'"{k}"' in line and "buildConfigField" in line:
                       indent = line[:len(line) - len(line.lstrip())]
-                      new_lines.append(f'{indent}buildConfigField("String", "{k}", "\\"{v}\\"")\n')
+                      escaped_val = json.dumps(f'"{v}"')
+                      new_lines.append(f'{indent}buildConfigField("String", "{k}", {escaped_val})\n')
                       replaced = True
                       break
               if not replaced:
