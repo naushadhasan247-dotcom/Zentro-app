@@ -21,73 +21,63 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Fix BuildConfig, App Icon & Legacy Code
+      - name: Prepare Clean Environment & App Icon
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
-          CLOUDINARY_CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
-          CLOUDINARY_UPLOAD_PRESET: ${{ secrets.CLOUDINARY_UPLOAD_PRESET }}
-          TURN_URL: ${{ secrets.TURN_URL }}
-          TURN_USERNAME: ${{ secrets.TURN_USERNAME }}
-          TURN_CREDENTIAL: ${{ secrets.TURN_CREDENTIAL }}
-          ADMOB_APP_ID: ${{ secrets.ADMOB_APP_ID }}
-          ADMOB_REWARDED_UNIT_ID: ${{ secrets.ADMOB_REWARDED_UNIT_ID }}
-          ADMOB_INTERSTITIAL_UNIT_ID: ${{ secrets.ADMOB_INTERSTITIAL_UNIT_ID }}
-          STARTIO_APP_ID: ${{ secrets.STARTIO_APP_ID }}
-          UNITY_GAME_ID: ${{ secrets.UNITY_GAME_ID }}
-          UNITY_REWARDED_PLACEMENT: ${{ secrets.UNITY_REWARDED_PLACEMENT }}
-          UNITY_INTERSTITIAL_PLACEMENT: ${{ secrets.UNITY_INTERSTITIAL_PLACEMENT }}
-          FACEBOOK_APP_ID: ${{ secrets.FACEBOOK_APP_ID }}
-          FACEBOOK_CLIENT_TOKEN: ${{ secrets.FACEBOOK_CLIENT_TOKEN }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          TRUECALLER_CLIENT_ID: ${{ secrets.TRUECALLER_CLIENT_ID }}
+          RAW_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          RAW_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          RAW_CLOUDINARY_CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
+          RAW_CLOUDINARY_UPLOAD_PRESET: ${{ secrets.CLOUDINARY_UPLOAD_PRESET }}
+          RAW_TURN_URL: ${{ secrets.TURN_URL }}
+          RAW_TURN_USERNAME: ${{ secrets.TURN_USERNAME }}
+          RAW_TURN_CREDENTIAL: ${{ secrets.TURN_CREDENTIAL }}
+          RAW_ADMOB_APP_ID: ${{ secrets.ADMOB_APP_ID }}
+          RAW_ADMOB_REWARDED_UNIT_ID: ${{ secrets.ADMOB_REWARDED_UNIT_ID }}
+          RAW_ADMOB_INTERSTITIAL_UNIT_ID: ${{ secrets.ADMOB_INTERSTITIAL_UNIT_ID }}
+          RAW_STARTIO_APP_ID: ${{ secrets.STARTIO_APP_ID }}
+          RAW_UNITY_GAME_ID: ${{ secrets.UNITY_GAME_ID }}
+          RAW_UNITY_REWARDED_PLACEMENT: ${{ secrets.UNITY_REWARDED_PLACEMENT }}
+          RAW_UNITY_INTERSTITIAL_PLACEMENT: ${{ secrets.UNITY_INTERSTITIAL_PLACEMENT }}
+          RAW_FACEBOOK_APP_ID: ${{ secrets.FACEBOOK_APP_ID }}
+          RAW_FACEBOOK_CLIENT_TOKEN: ${{ secrets.FACEBOOK_CLIENT_TOKEN }}
+          RAW_GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          RAW_OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          RAW_TRUECALLER_CLIENT_ID: ${{ secrets.TRUECALLER_CLIENT_ID }}
         run: |
           sudo apt-get update && sudo apt-get install -y imagemagick
           python3 - << 'PY'
-          import os, json
+          import os
+          def c(k, d):
+              return (os.environ.get("RAW_" + k) or d).strip().replace("\r", "").replace("\n", "")
+
           vals = {
-              "SUPABASE_URL": os.environ.get("SUPABASE_URL") or "https://supabase.co",
-              "SUPABASE_ANON_KEY": os.environ.get("SUPABASE_ANON_KEY") or "sb_publishable_IyHGcfHK8u-YLJxnHvuOTQ_BR2l5nUh",
-              "CLOUDINARY_CLOUD_NAME": os.environ.get("CLOUDINARY_CLOUD_NAME") or "rh5ui51a",
-              "CLOUDINARY_UPLOAD_PRESET": os.environ.get("CLOUDINARY_UPLOAD_PRESET") or "x_flox",
-              "TURN_URL": os.environ.get("TURN_URL") or "turn:https://expressturn.com",
-              "TURN_USERNAME": os.environ.get("TURN_USERNAME") or "000000002111903456",
-              "TURN_CREDENTIAL": os.environ.get("TURN_CREDENTIAL") or "UOXLa+LdMr8AP0kY4F6gkX26JMQ=",
-              "ADMOB_APP_ID": os.environ.get("ADMOB_APP_ID") or "ca-app-pub-9658260608635009~8417798607",
-              "ADMOB_REWARDED_UNIT_ID": os.environ.get("ADMOB_REWARDED_UNIT_ID") or "ca-app-pub-9658260608635009/2583529714",
-              "ADMOB_INTERSTITIAL_UNIT_ID": os.environ.get("ADMOB_INTERSTITIAL_UNIT_ID") or "ca-app-pub-9658260608635009/2583529714",
-              "STARTIO_APP_ID": os.environ.get("STARTIO_APP_ID") or "211656101",
-              "UNITY_GAME_ID": os.environ.get("UNITY_GAME_ID") or "800484688",
-              "UNITY_REWARDED_PLACEMENT": os.environ.get("UNITY_REWARDED_PLACEMENT") or "Rewarded_Android",
-              "UNITY_INTERSTITIAL_PLACEMENT": os.environ.get("UNITY_INTERSTITIAL_PLACEMENT") or "Interstitial_Android",
-              "FACEBOOK_APP_ID": os.environ.get("FACEBOOK_APP_ID") or "1618963766275195",
-              "FACEBOOK_CLIENT_TOKEN": os.environ.get("FACEBOOK_CLIENT_TOKEN") or "none",
-              "GEMINI_API_KEY": os.environ.get("GEMINI_API_KEY") or "none",
-              "OPENROUTER_API_KEY": os.environ.get("OPENROUTER_API_KEY") or "none",
-              "TRUECALLER_CLIENT_ID": os.environ.get("TRUECALLER_CLIENT_ID") or "none",
+              "SUPABASE_URL": c("SUPABASE_URL", "https://supabase.co"),
+              "SUPABASE_ANON_KEY": c("SUPABASE_ANON_KEY", "sb_publishable_IyHGcfHK8u-YLJxnHvuOTQ_BR2l5nUh"),
+              "CLOUDINARY_CLOUD_NAME": c("CLOUDINARY_CLOUD_NAME", "rh5ui51a"),
+              "CLOUDINARY_UPLOAD_PRESET": c("CLOUDINARY_UPLOAD_PRESET", "x_flox"),
+              "TURN_URL": c("TURN_URL", "turn:https://expressturn.com"),
+              "TURN_USERNAME": c("TURN_USERNAME", "000000002111903456"),
+              "TURN_CREDENTIAL": c("TURN_CREDENTIAL", "UOXLa+LdMr8AP0kY4F6gkX26JMQ="),
+              "ADMOB_APP_ID": c("ADMOB_APP_ID", "ca-app-pub-9658260608635009~8417798607"),
+              "ADMOB_REWARDED_UNIT_ID": c("ADMOB_REWARDED_UNIT_ID", "ca-app-pub-9658260608635009/2583529714"),
+              "ADMOB_INTERSTITIAL_UNIT_ID": c("ADMOB_INTERSTITIAL_UNIT_ID", "ca-app-pub-9658260608635009/2583529714"),
+              "STARTIO_APP_ID": c("STARTIO_APP_ID", "211656101"),
+              "UNITY_GAME_ID": c("UNITY_GAME_ID", "800484688"),
+              "UNITY_REWARDED_PLACEMENT": c("UNITY_REWARDED_PLACEMENT", "Rewarded_Android"),
+              "UNITY_INTERSTITIAL_PLACEMENT": c("UNITY_INTERSTITIAL_PLACEMENT", "Interstitial_Android"),
+              "FACEBOOK_APP_ID": c("FACEBOOK_APP_ID", "1618963766275195"),
+              "FACEBOOK_CLIENT_TOKEN": c("FACEBOOK_CLIENT_TOKEN", "none"),
+              "GEMINI_API_KEY": c("GEMINI_API_KEY", "none"),
+              "OPENROUTER_API_KEY": c("OPENROUTER_API_KEY", "none"),
+              "TRUECALLER_CLIENT_ID": c("TRUECALLER_CLIENT_ID", "none"),
               "ONESIGNAL_APP_ID": "none",
               "R2_ACCOUNT_ID": "none",
               "R2_BUCKET": "none",
               "R2_PUBLIC_BASE_URL": "none",
               "R2_UPLOAD_ENDPOINT": "none",
           }
-          with open("app/build.gradle.kts") as f:
-              lines = f.readlines()
-          new_lines = []
-          for line in lines:
-              replaced = False
+          with open(os.environ["GITHUB_ENV"], "a") as env_f:
               for k, v in vals.items():
-                  if f'"{k}"' in line and "buildConfigField" in line:
-                      indent = line[:len(line) - len(line.lstrip())]
-                      escaped_val = json.dumps(f'"{v}"')
-                      new_lines.append(f'{indent}buildConfigField("String", "{k}", {escaped_val})\n')
-                      replaced = True
-                      break
-              if not replaced:
-                  new_lines.append(line)
-          with open("app/build.gradle.kts", "w") as f:
-              f.writelines(new_lines)
+                  env_f.write(f"{k}={v}\n")
           PY
 
           for dir in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
