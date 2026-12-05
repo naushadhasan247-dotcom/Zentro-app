@@ -28,7 +28,6 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
     val adMobManager = AdMobManager(application)
     val alexaAiManager = AlexaAiManager()
     val geminiService = com.example.service.GeminiChatService()
-    val facebookAuthManager = com.example.service.FacebookAuthManager()
     val cloudinary = com.example.service.CloudinaryUploader(application)
     val deviceLockManager = com.example.service.DevicePolicyLockManager(application)
 
@@ -176,7 +175,7 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
         adMobManager.onMessage = { msg -> showToast(msg) }
 
         viewModelScope.launch {
-            repository.seedInitialDataIfEmpty()
+            repository.purgeDemoData()
         }
 
         // Realistic 3-Day Countdown Ticker (1-second precision) with auto-lift after 3 days
@@ -291,29 +290,6 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /**
-     * Live Follower Counter Simulation (0 to 1 live update)
-     */
-    fun simulateLiveFollowerChange(delta: Long = 1L) {
-        viewModelScope.launch {
-            val user = _currentUser.value
-            val newRaw = (user.rawFollowers + delta).coerceAtLeast(0L)
-            val updated = user.copy(
-                rawFollowers = newRaw,
-                followersDisplay = if (newRaw >= 1_000_000L) "${newRaw / 1_000_000L}M"
-                else if (newRaw >= 1_000L) "${newRaw / 1_000L}K"
-                else "$newRaw"
-            )
-            _currentUser.value = updated
-            try {
-                repository.updateUser(updated)
-            } catch (_: Exception) {}
-            // Synchronize newly boosted profile data to Supabase
-            syncFollowerBoostToFirestore(delta)
-            showToast("🚀 Real-Time Faction Live Counter: ${updated.followersDisplay}")
-        }
-    }
-
-    /**
      * Emergency Panic Lock: Hard device lockdown & fullscreen camouflage overlay
      */
     fun triggerEmergencyPanicLock() {
@@ -339,11 +315,7 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
             val updated = user.copy(
                 isFollowing = nextIsFollowing,
                 rawFollowers = newRaw,
-                followersDisplay = if (user.isVipAdmin) {
-                    if (newRaw == 100_000_000L) "100M"
-                    else if (newRaw > 100_000_000L) "100M (+${newRaw - 100_000_000L})"
-                    else "99.9M"
-                } else User.formatFollowers(newRaw)
+                followersDisplay = User.formatFollowers(newRaw)
             )
             _currentUser.value = updated
             try {
@@ -412,108 +384,34 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun boostFollowers() {
-        viewModelScope.launch {
-            _settingsState.value = _settingsState.value.copy(
-                creatorCoins = _settingsState.value.creatorCoins + 50
-            )
-            showToast("🚀 Nova Booster: +10 ऑर्गेनिक फॉलोअर्स जोड़े गए!")
-        }
-    }
+    fun boostFollowers() = watchRewardedForCoins()
 
-    fun boostFreeFireLikes() {
-        viewModelScope.launch {
-            _settingsState.value = _settingsState.value.copy(
-                creatorCoins = _settingsState.value.creatorCoins + 50
-            )
-            showToast("🎮 Nova Booster: +15 Free Fire लाइक्स सफलतापूर्वक भेजे गए!")
-        }
-    }
+    fun boostFreeFireLikes() = watchRewardedForCoins()
 
-    /**
-     * Watch Video for +5 Followers:
-     * 1. Displays AdMob Rewarded Video function (Premium Clip).
-     * 2. On video completion, rewards user with 5 instant app followers.
-     * 3. Triggers optimistic UI update using simulateLiveFollowerChange(delta = 5)
-     *    to immediately increase their visible follower count on the profile screen by 5.
-     * 4. Ensures newly boosted profile data is synchronized to Supabase
-     *    under the user's mobile number profile.
-     */
-    // Real Free Fire UID and Gaming Likes state
-    private val _freeFireUid = MutableStateFlow("1892837411")
+    private val _freeFireUid = MutableStateFlow("")
     val freeFireUid: StateFlow<String> = _freeFireUid.asStateFlow()
 
-    private val _gamingUidLikes = MutableStateFlow(4892L)
-    val gamingUidLikes: StateFlow<Long> = _gamingUidLikes.asStateFlow()
-
     fun updateFreeFireUid(newUid: String) {
-        val sanitized = newUid.trim()
-        _freeFireUid.value = sanitized.ifBlank { "1892837411" }
+        _freeFireUid.value = newUid.trim()
         showToast("🎮 Free Fire UID Saved: ${_freeFireUid.value}")
     }
 
-    /**
-     * Code a real Free Fire UID Hub in Kotlin.
-     * Integrates AdMob Rewarded Ads so watching 1 video ad successfully triggers a server-side
-     * Supabase sync, instantly giving the user +15 Glowing Flashes/Frequency followers
-     * and real gaming UID profile likes in the database with zero delay.
-     */
-    fun watchAdForFreeFireUidBoost(targetUid: String? = null) {
-        val uid = targetUid?.ifBlank { null } ?: _freeFireUid.value
-        adMobManager.showRewardedVideoAd { earnedCoins ->
-            // 1. Instant zero-delay optimistic UI update (+15 Frequency & Flashes)
-            val user = _currentUser.value
-            val newRawFollowers = (user.rawFollowers + 15L).coerceAtLeast(0L)
-            val newRawPosts = (user.rawPosts + 15L).coerceAtLeast(0L)
-            val updatedUser = user.copy(
-                rawFollowers = newRawFollowers,
-                rawPosts = newRawPosts,
-                followersDisplay = if (user.isVipAdmin) "100M (+${newRawFollowers - 100_000_000L})" else User.formatFollowers(newRawFollowers),
-                postsDisplay = "${newRawPosts}"
-            )
-            _currentUser.value = updatedUser
-
-            // Increment Gaming Likes by +15
-            val newLikes = _gamingUidLikes.value + 15L
-            _gamingUidLikes.value = newLikes
-
+    /** No follower or Free Fire like service is connected, so the reward is coins only. */
+    private fun watchRewardedForCoins() {
+        adMobManager.showRewardedVideoAd { earned ->
             _settingsState.value = _settingsState.value.copy(
-                creatorCoins = _settingsState.value.creatorCoins + earnedCoins
+                creatorCoins = _settingsState.value.creatorCoins + earned
             )
-
-            // Local Room DB update
-            viewModelScope.launch {
-                try { repository.updateUser(updatedUser) } catch (_: Exception) {}
-            }
-
-            // 2. Immediate server-side Supabase profile sync with zero delay
-            syncFreeFireUidBoostToFirestore(delta = 15L, uid = uid, totalLikes = newLikes)
-
-            showToast("🔥 +15 Glowing Frequency & +15 Free Fire Profile Likes जुड़ गए!")
+            showToast("+$earned coins मिले। Followers/Likes भेजने की सेवा अभी जुड़ी नहीं है।")
         }
     }
 
-    fun watchClipForFiveFollowers() {
-        watchAdForFreeFireUidBoost()
+    fun watchAdForFreeFireUidBoost(targetUid: String? = null) {
+        targetUid?.takeIf { it.isNotBlank() }?.let { _freeFireUid.value = it.trim() }
+        watchRewardedForCoins()
     }
 
-    /**
-     * Server-side Supabase sync for Free Fire gaming UID and profile frequency/flashes
-     */
-    fun syncFreeFireUidBoostToFirestore(delta: Long = 15L, uid: String, totalLikes: Long) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val user = _currentUser.value
-            com.example.data.remote.CloudRepository.syncProfile(
-                user.id, user.username, user.fullName, user.email, user.avatarUrl, user.bio,
-                user.deviceId, user.rawFollowers, user.rawFollowing, user.rawPosts, if (user.isVerified) 1 else 0
-            )
-            showToast("Nestroflox profile synced to Supabase")
-        }
-    }
-
-    fun syncFollowerBoostToFirestore(delta: Long = 5L) {
-        syncFreeFireUidBoostToFirestore(delta, _freeFireUid.value, _gamingUidLikes.value)
-    }
+    fun watchClipForFiveFollowers() = watchRewardedForCoins()
 
     /**
      * Supabase profile & AdMob logic for 3D Dangerous Badge:
@@ -623,8 +521,8 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
         val me = _currentUser.value
         if (rp.id != me.id) return
         var u = me.copy(
-            isPro = rp.isPro,
-            isGoldVip = rp.isGoldVip,
+            isPro = me.isVipAdmin || rp.isPro,
+            isGoldVip = me.isVipAdmin || rp.isGoldVip,
             isVerified = if (me.isVipAdmin) true else rp.isVerified
         )
         val cmd = rp.followersCmd
@@ -682,69 +580,60 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    /**
-     * User Authentication with Strict VIP Admin check
-     */
-    fun loginUser(email: String, customName: String? = null) {
-        viewModelScope.launch {
-            val user = repository.getOrCreateUser(email, customName)
-            _currentUser.value = user
-            if (user.isVipAdmin) {
-                showToast("👑 मुख्य एडमिन सत्यापित: MD नौशाद आलम (100M Followers & Pre-loaded Posts Active)")
-            } else {
-                showToast("Welcome ${user.fullName} to Nestroflox!")
-            }
+    /** Opens Supabase Google OAuth in the browser; the result comes back through [handleAuthRedirect]. */
+    fun startGoogleSignIn() {
+        val verifier = SupabaseClient.newCodeVerifier()
+        val url = SupabaseClient.oauthUrl("google", "com.example://auth/callback", verifier)
+        if (url == null) {
+            _authError.value = "Supabase configured नहीं है"
+            return
         }
-
-        fun loginWithSupabaseEmailOtp(email: String, onSuccess: () -> Unit) {
-            viewModelScope.launch {
-                _isAuthLoading.value = true
-                _authError.value = null
-                val result = com.example.data.remote.SupabaseClient.sendEmailOtp(email.trim())
-                _isAuthLoading.value = false
-                result.onSuccess {
-                    showToast("OTP Supabase Auth में भेज दिया गया")
-                }.onFailure {
-                    _authError.value = it.message
-                    showToast("OTP भेजने में विफल: ${it.message}")
-                }
-                onSuccess.takeIf { result.isSuccess }?.invoke()
-            }
-        }
-
-        fun verifySupabaseEmailOtp(email: String, token: String, onSuccess: () -> Unit) {
-            viewModelScope.launch {
-                _isAuthLoading.value = true
-                val result = com.example.data.remote.SupabaseClient.verifyEmailOtp(email.trim(), token.trim())
-                _isAuthLoading.value = false
-                result.onSuccess { session ->
-                    val verifiedEmail = session.optJSONObject("user")?.optString("email")
-                        ?: session.optString("email", email)
-                    val user = repository.getOrCreateUser(verifiedEmail, verifiedEmail.substringBefore("@"))
-                    _currentUser.value = user
-                    CloudRepository.syncProfile(user, deviceHardwareId, if (user.isVerified) 1 else 0)
-                    _currentScreen.value = "feed"
-                    showToast(if (user.isVipAdmin) "VIP Admin सत्यापित" else "Supabase Auth सफल")
-                    onSuccess()
-                }.onFailure {
-                    _authError.value = it.message
-                    showToast("OTP verification विफल: ${it.message}")
-                }
-            }
-        }
-
-        fun startSupabaseOAuth(provider: String) {
-            val redirect = "com.example://auth/callback"
-            val url = com.example.data.remote.SupabaseClient.oauthUrl(provider.lowercase(), redirect) ?: run {
-                showToast("Supabase configured नहीं है")
-                return
-            }
-            val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)).apply {
-                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            getApplication<Application>().startActivity(intent)
+        authPrefs().edit().putString("pkce_verifier", verifier).apply()
+        try {
+            getApplication<Application>().startActivity(
+                android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url))
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (e: android.content.ActivityNotFoundException) {
+            _authError.value = "कोई browser नहीं मिला"
         }
     }
+
+    fun handleAuthRedirect(uri: Uri) {
+        if (uri.scheme != "com.example" || uri.host != "auth") return
+        val verifier = authPrefs().getString("pkce_verifier", null) ?: return
+        val code = uri.getQueryParameter("code")
+        if (code == null) {
+            _authError.value = uri.getQueryParameter("error_description") ?: "Google Sign-In पूरा नहीं हुआ"
+            return
+        }
+        authPrefs().edit().remove("pkce_verifier").apply()
+        viewModelScope.launch {
+            _isAuthLoading.value = true
+            _authError.value = null
+            SupabaseClient.exchangeCode(code, verifier).onSuccess { account ->
+                val providers = account.optJSONObject("app_metadata")?.optJSONArray("providers")
+                val isGoogle = providers != null && (0 until providers.length()).any { providers.optString(it) == "google" }
+                val name = account.optJSONObject("user_metadata")?.optString("full_name")
+                val user = repository.getOrCreateUser(
+                    account.optString("email"), name,
+                    verified = isGoogle, authId = account.optString("id").ifBlank { null }
+                )
+                _currentUser.value = user
+                _currentScreen.value = "feed"
+                if (user.isVipAdmin) cloud.verifyAndSaveAdminToken("")
+                cloud.refreshNow()
+                showToast(if (user.isVipAdmin) "👑 VIP Admin सत्यापित" else "स्वागत है ${user.fullName}")
+            }.onFailure {
+                _authError.value = it.message
+                showToast("❌ Google Sign-In विफल: ${it.message}")
+            }
+            _isAuthLoading.value = false
+        }
+    }
+
+    private fun authPrefs() =
+        getApplication<Application>().getSharedPreferences("zentro_auth", android.content.Context.MODE_PRIVATE)
 
     fun registerWithMobile(
         mobileNumber: String,
@@ -892,23 +781,6 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun loginWithFacebook(accountIdentifier: String, customName: String? = null, onSuccess: () -> Unit) {
-        viewModelScope.launch {
-            _isAuthLoading.value = true
-            val cleanId = accountIdentifier.trim().removePrefix("@").ifEmpty { "facebook_user" }
-            val displayName = customName?.trim()?.ifEmpty { null } ?: cleanId.replaceFirstChar { it.uppercase() }
-            val email = "$cleanId@facebook.nestroflox"
-            val user = repository.getOrCreateUser(email, displayName)
-            _currentUser.value = user
-            facebookAuthManager.markConnected(cleanId, displayName, email)
-            _isAuthLoading.value = false
-            val configuredAppId = facebookAuthManager.getAppId()
-            val metaStatus = if (configuredAppId.isNotBlank() && !configuredAppId.startsWith("$")) "Meta App ID: $configuredAppId" else "Meta Secure Mode"
-            showToast("🔵 Facebook Login Verified! ($metaStatus) Welcome $displayName")
-            onSuccess()
-        }
-    }
-
     fun resetPasswordWithSecurityAnswer(
         username: String,
         answer: String,
@@ -931,43 +803,21 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /**
-     * Google Sign-In with VIP Admin recognition & session activation
-     */
-    fun loginWithGoogle(
-        email: String,
-        customName: String? = null,
-        onSuccess: () -> Unit = {}
-    ) {
-        viewModelScope.launch {
-            _isAuthLoading.value = true
-            _authError.value = null
-            val cleanEmail = email.trim()
-            if (cleanEmail.isEmpty()) {
-                _authError.value = "Google account email required"
-                _isAuthLoading.value = false
-                return@launch
-            }
-            val user = repository.getOrCreateUser(cleanEmail, customName)
-            _currentUser.value = user
-            _isAuthLoading.value = false
-            if (user.isVipAdmin) {
-                showToast("👑 VIP Admin Google Sign-In: MD नौशाद आलम (100M Faction & Crown Active)")
-            } else {
-                showToast("✨ Google Sign-In Successful! Welcome ${user.fullName}")
-            }
-            _currentScreen.value = "feed"
-            onSuccess()
-        }
-    }
-
-    /**
      * Complete Session Logout Workflow:
      * Clears user tokens, active sessions, resets to Guest, and redirects to primary Welcome/Auth screen.
      */
     fun logout() {
         viewModelScope.launch {
             SupabaseClient.clearSession()
-            facebookAuthManager.logout()
+            cloud.forgetAdminToken()
+            authPrefs().edit().clear().apply()
+            // Drop everything held in memory for the signed-out user
+            _settingsState.value = AccountSettingsState()
+            _privateVaultState.value = PrivateVaultState()
+            _faceSwapState.value = FaceSwapUiState()
+            _isChatUnlocked.value = false
+            _userSearchQuery.value = ""
+            _freeFireUid.value = ""
             agoraManager.endCall()
             _activeChatSession.value = null
             _currentUser.value = User.createGuestProfile()
@@ -1451,12 +1301,10 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
     private val _bannedUserIds = MutableStateFlow<Set<String>>(emptySet())
     val bannedUserIds: StateFlow<Set<String>> = _bannedUserIds.asStateFlow()
 
-    private val _liveOnlineUsersCount = MutableStateFlow(14892)
-    val liveOnlineUsersCount: StateFlow<Int> = _liveOnlineUsersCount.asStateFlow()
 
     fun isUserAdmin(): Boolean {
         val user = _currentUser.value
-        return user.isVipAdmin || user.email.trim().lowercase() == User.VIP_EMAIL.lowercase()
+        return user.isVipAdmin
     }
 
     fun adminBanUser(userId: String, username: String) {
@@ -1478,7 +1326,7 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
         if (userId == _currentUser.value.id || userId == "vip_admin_naushad") {
             val updated = _currentUser.value.copy(
                 rawFollowers = newFaction,
-                followersDisplay = if (newFaction >= 100_000_000L) "100M" else User.formatFollowers(newFaction),
+                followersDisplay = User.formatFollowers(newFaction),
                 rawFollowing = newFellows,
                 followingDisplay = "$newFellows",
                 rawPosts = newFeats,
