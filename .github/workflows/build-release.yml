@@ -21,7 +21,7 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Inject Keys, Icon, Name & Auto-Fix Legacy Code
+      - name: Fix BuildConfig, App Icon & Legacy Code
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
@@ -45,7 +45,7 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y imagemagick
           python3 - << 'PY'
-          import os
+          import os, re
           vals = {
               "SUPABASE_URL": os.environ.get("SUPABASE_URL") or "https://supabase.co",
               "SUPABASE_ANON_KEY": os.environ.get("SUPABASE_ANON_KEY") or "sb_publishable_IyHGcfHK8u-YLJxnHvuOTQ_BR2l5nUh",
@@ -72,25 +72,21 @@ jobs:
               "R2_PUBLIC_BASE_URL": "none",
               "R2_UPLOAD_ENDPOINT": "none",
           }
-          for fn in ("gradle.properties", "local.properties", "secrets.properties"):
-              lines = []
-              if os.path.exists(fn):
-                  with open(fn) as f:
-                      for line in f:
-                          k = line.split("=", 1)[0].strip()
-                          if k not in vals:
-                              lines.append(line.rstrip("\n"))
-              for k, v in vals.items():
-                  lines.append(f"{k}={v}")
-              with open(fn, "w") as f:
-                  f.write("\n".join(lines) + "\n")
           with open("app/build.gradle.kts") as f:
-              g = f.read()
-          for k, v in vals.items():
-              g = g.replace(f'System.getenv("{k}") ?: ""', f'"{v}"')
-              g = g.replace(f'System.getenv("{k}")', f'"{v}"')
+              lines = f.readlines()
+          new_lines = []
+          for line in lines:
+              replaced = False
+              for k, v in vals.items():
+                  if f'"{k}"' in line and "buildConfigField" in line:
+                      indent = line[:len(line) - len(line.lstrip())]
+                      new_lines.append(f'{indent}buildConfigField("String", "{k}", "\\"{v}\\"")\n')
+                      replaced = True
+                      break
+              if not replaced:
+                  new_lines.append(line)
           with open("app/build.gradle.kts", "w") as f:
-              f.write(g)
+              f.writelines(new_lines)
           PY
 
           for dir in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
@@ -170,6 +166,7 @@ jobs:
           KEY_PASSWORD: nestroflox123
           VERSION_CODE: ${{ github.run_number }}
         run: |
+          rm -rf app/build
           gradle assembleRelease bundleRelease --no-build-cache
 
       - name: Upload Release APK (For Phone, Uptodown, APKPure)
