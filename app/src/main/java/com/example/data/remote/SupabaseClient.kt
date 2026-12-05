@@ -11,7 +11,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
-/** Tiny PostgREST client (no extra SDK). Reads use tables with RLS; every write goes through an RPC function. */
 object SupabaseClient {
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -24,15 +23,22 @@ object SupabaseClient {
 
     @Volatile private var accessToken: String? = null
     val currentAccessToken: String? get() = accessToken
+
     val currentUserId: String?
-        get() = accessToken?.split('.')?.getOrNull(1)?.let { payload ->
-            try {
-                val decoded = java.util.Base64.getUrlDecoder().decode(payload)
-                JSONObject(String(decoded, Charsets.UTF_8)).optString("sub").ifBlank { null }
-            } catch (_: Throwable) {
-                null
-            }
+        get() = decodeJwtPayload()?.optString("sub")?.ifBlank { null }
+
+    val currentUserEmail: String?
+        get() = decodeJwtPayload()?.optString("email")?.ifBlank { null }
+
+    private fun decodeJwtPayload(): JSONObject? {
+        val payload = accessToken?.split('.')?.getOrNull(1) ?: return null
+        return try {
+            val decoded = java.util.Base64.getUrlDecoder().decode(payload)
+            JSONObject(String(decoded, Charsets.UTF_8))
+        } catch (_: Throwable) {
+            null
         }
+    }
 
     fun setSession(accessToken: String?, refreshToken: String? = null) {
         this.accessToken = accessToken?.ifBlank { null }
@@ -74,13 +80,11 @@ object SupabaseClient {
         }
     }
 
-    /** GET /rest/v1/<table>?<query> -> JSON array */
     suspend fun select(table: String, query: String): Result<JSONArray> {
         if (!isConfigured) return Result.failure(IllegalStateException("Supabase not configured"))
         return execute(builder("$table?$query").get().build()).mapCatching { JSONArray(it) }
     }
 
-    /** POST /rest/v1/rpc/<fn> -> raw body (JSON object / array / scalar) */
     suspend fun rpc(fn: String, args: JSONObject = JSONObject()): Result<String> {
         if (!isConfigured) return Result.failure(IllegalStateException("Supabase not configured"))
         val req = builder("rpc/$fn").post(args.toString().toRequestBody(jsonType)).build()
@@ -125,7 +129,7 @@ object SupabaseClient {
     fun oauthUrl(provider: String, redirectTo: String): String? {
         if (!isConfigured) return null
         val encodedRedirect = java.net.URLEncoder.encode(redirectTo, Charsets.UTF_8.name())
-        return "${AppConfig.supabaseUrl.trimEnd('/')}/auth/v1/authorize?provider=$provider&redirect_to=$encodedRedirect"
+        return "${AppConfig.supabaseUrl.trimEnd('/')}/auth/v1/authorize?provider=$provider&redirect_to=$encodedRedirect&prompt=select_account"
     }
 
     suspend fun insert(table: String, json: JSONObject): Result<JSONObject> {
