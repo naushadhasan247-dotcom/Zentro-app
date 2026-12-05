@@ -126,10 +126,31 @@ object SupabaseClient {
         }
     }
 
-    fun oauthUrl(provider: String, redirectTo: String): String? {
+    fun newCodeVerifier(): String {
+        val bytes = ByteArray(48).also { java.security.SecureRandom().nextBytes(it) }
+        return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+    }
+
+    /** PKCE flow; prompt=select_account makes Google show the account chooser every time. */
+    fun oauthUrl(provider: String, redirectTo: String, codeVerifier: String): String? {
         if (!isConfigured) return null
         val encodedRedirect = java.net.URLEncoder.encode(redirectTo, Charsets.UTF_8.name())
-        return "${AppConfig.supabaseUrl.trimEnd('/')}/auth/v1/authorize?provider=$provider&redirect_to=$encodedRedirect&prompt=select_account"
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(codeVerifier.toByteArray(Charsets.US_ASCII))
+        val challenge = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
+        return "${AppConfig.supabaseUrl.trimEnd('/')}/auth/v1/authorize?provider=$provider&redirect_to=$encodedRedirect" +
+            "&code_challenge=$challenge&code_challenge_method=s256&prompt=select_account&access_type=offline"
+    }
+
+    /** Exchanges the redirect code for a session and returns the server-verified "user" object. */
+    suspend fun exchangeCode(code: String, codeVerifier: String): Result<JSONObject> {
+        if (!isConfigured) return Result.failure(IllegalStateException("Supabase not configured"))
+        val body = JSONObject().put("auth_code", code).put("code_verifier", codeVerifier)
+        val req = authBuilder("token?grant_type=pkce").post(body.toString().toRequestBody(jsonType)).build()
+        return execute(req).mapCatching {
+            val json = JSONObject(it)
+            setSession(json.getString("access_token"))
+            json.getJSONObject("user")
+        }
     }
 
     suspend fun insert(table: String, json: JSONObject): Result<JSONObject> {
