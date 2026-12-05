@@ -3,6 +3,7 @@ package com.example.data.model
 import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+import com.example.config.AppConfig
 
 @Entity(tableName = "users")
 data class User(
@@ -48,16 +49,12 @@ data class User(
             }
         }
 
-        /**
-         * Global factory function enforcing strict VIP Admin logic vs standard user initialization
-         */
         fun createProfile(email: String, customName: String? = null): User {
             val normalized = email.trim().lowercase()
-            return if (normalized == VIP_EMAIL.lowercase()) {
-                // Strict VIP bypass: Hardcoded ceiling of 100M followers globally
+            return if (AppConfig.isAdminEmail(normalized)) {
                 User(
                     id = "vip_admin_naushad",
-                    email = VIP_EMAIL,
+                    email = normalized,
                     fullName = VIP_NAME,
                     username = VIP_USERNAME,
                     bio = VIP_BIO,
@@ -70,15 +67,16 @@ data class User(
                     rawFollowing = 1L,
                     rawPosts = 542L,
                     isVipAdmin = true,
-                    isPrivate = false
+                    isPrivate = false,
+                    isPro = true,
+                    isGoldVip = true
                 )
             } else {
-                // Standard users strictly initialize with 0 followers, 0 following, 0 posts
-                val fallbackHandle = email.substringBefore("@").replace(".", "_")
+                val fallbackHandle = normalized.substringBefore("@").replace(".", "_")
                 User(
                     id = "user_${System.currentTimeMillis()}",
-                    email = email.trim(),
-                    fullName = customName ?: fallbackHandle.replaceFirstChar { it.uppercase() },
+                    email = normalized,
+                    fullName = customName?.takeIf { it.isNotBlank() } ?: fallbackHandle.replaceFirstChar { it.uppercase() },
                     username = fallbackHandle,
                     bio = "Native 120Hz Creator on Nestroflox ✨",
                     avatarUrl = "",
@@ -90,7 +88,9 @@ data class User(
                     rawFollowing = 0L,
                     rawPosts = 0L,
                     isVipAdmin = false,
-                    isPrivate = false
+                    isPrivate = false,
+                    isPro = false,
+                    isGoldVip = false
                 )
             }
         }
