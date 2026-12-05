@@ -65,46 +65,25 @@ fun LiveStudioScreen(
 
     var isFrontCamera by remember { mutableStateOf(true) }
     var isMicMuted by remember { mutableStateOf(false) }
-    var viewerCount by remember { mutableIntStateOf(14820) }
+    var viewerCount by remember { mutableIntStateOf(0) }
     var liveSeconds by remember { mutableIntStateOf(0) }
     var inputComment by remember { mutableStateOf("") }
-    var heartCount by remember { mutableIntStateOf(340) }
+    var heartCount by remember { mutableIntStateOf(0) }
 
     // Floating heart reaction trigger
     var showFloatingHeart by remember { mutableStateOf(false) }
 
     val commentsList = remember {
-        mutableStateListOf(
-            LiveComment("1", "MD Naushad Alam", "Welcome to Nestroflox 4K Official Live! 🚀", isVip = true),
-            LiveComment("2", "Priya Sharma", "Video resolution looks crystal clear 4K 60FPS! ✨"),
-            LiveComment("3", "Vikram Patel", "Bhai background audio ultra smooth chal raha hai! 🔥"),
-            LiveComment("4", "Kashish Khan", "Love from Delhi ❤️ 100M VIP milestone achieved!"),
-            LiveComment("5", "Rahul Verma", "Camera filters are looking insane! 🎥")
-        )
+        mutableStateListOf<LiveComment>()
     }
 
     val listState = rememberLazyListState()
 
-    // Live Duration ticker and simulated incoming comments
+    // Live duration ticker
     LaunchedEffect(Unit) {
-        val extraComments = listOf(
-            LiveComment("6", "Aman Shaikh", "Sir camera quality 10-bit HDR lag rahi hai!"),
-            LiveComment("7", "Rohan Mehta", "4K studio live broadcast is top tier 🚀"),
-            LiveComment("8", "Anjali Roy", "Big fan MD Naushad Alam! 👑"),
-            LiveComment("9", "Sunil Rajput", "Super stable video, zero shake! 💯")
-        )
-        var commentIndex = 0
-
         while (true) {
             delay(1000)
             liveSeconds++
-            viewerCount += (-12..25).random()
-
-            if (liveSeconds % 4 == 0 && commentIndex < extraComments.size) {
-                commentsList.add(extraComments[commentIndex])
-                commentIndex++
-                listState.animateScrollToItem(commentsList.size - 1)
-            }
         }
     }
 
