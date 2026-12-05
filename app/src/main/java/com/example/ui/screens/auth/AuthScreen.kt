@@ -51,8 +51,8 @@ private val GoogleGreen = Color(0xFF34A853)
  * Featuring:
  * 1. Clean, dark, luxury static background layout (no animated wave canvas loops, no black screen).
  * 2. Two prominent primary login options: "Google Sign-In" and "Instagram Sign-In".
- * 3. Complete VIP Admin credentials & 100M Faction access for noushadalam5507@gmail.com.
- * 4. Expandable secondary authentication methods (Facebook Meta API, Mobile, Username, Password Reset).
+ * 3. Admin rights are granted only after a verified Google sign-in.
+ * 4. Expandable secondary authentication methods (Mobile, Username, Password Reset).
  */
 @Composable
 fun AuthScreen(
@@ -72,10 +72,6 @@ fun AuthScreen(
     var showMoreOptions by remember { mutableStateOf(false) }
     var selectedSecondaryTab by remember { mutableStateOf("mobile") }
 
-    // Google Sign-In state
-    var showCustomGoogleInput by remember { mutableStateOf(false) }
-    var customGoogleEmail by remember { mutableStateOf(User.VIP_EMAIL) }
-
     // Instagram Sign-In state
     var showCustomInstaInput by remember { mutableStateOf(false) }
     var customInstaHandle by remember { mutableStateOf("noushadalam5507") }
@@ -87,9 +83,6 @@ fun AuthScreen(
     var passwordInput by remember { mutableStateOf("") }
     var displayNameInput by remember { mutableStateOf("") }
     var isPasswordVisible by remember { mutableStateOf(false) }
-
-    var facebookIdInput by remember { mutableStateOf("") }
-    var facebookNameInput by remember { mutableStateOf("") }
 
     val securityQuestions = listOf(
         "आपका पसंदीदा गेम क्या है? (Favorite Game?)",
@@ -182,20 +175,6 @@ fun AuthScreen(
                             color = Color.White,
                             letterSpacing = 1.sp
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = NeonGold.copy(alpha = 0.18f),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, NeonGold)
-                        ) {
-                            Text(
-                                text = "👑 VIP ADMIN",
-                                fontSize = 8.5.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = NeonGold,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
                     }
                     Text(
                         text = "4K Studio • Silicon Systems Architecture",
@@ -284,9 +263,7 @@ fun AuthScreen(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
                     .clickable {
-                        viewModel.loginWithGoogle(customGoogleEmail) {
-                            onAuthSuccess()
-                        }
+                        viewModel.startGoogleSignIn()
                     }
                     .testTag("google_signin_button")
                     .testTag("direct_google_signin_button"),
@@ -335,55 +312,12 @@ fun AuthScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "👑 Instant VIP Admin: $customGoogleEmail",
+                            text = "अपना Google खाता चुनें",
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = Color(0xFF5F6368)
                         )
                     }
-                }
-            }
-
-            // Optional toggle to change Google email
-            Row(
-                modifier = Modifier
-                    .clickable { showCustomGoogleInput = !showCustomGoogleInput }
-                    .padding(vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = if (showCustomGoogleInput) "Hide custom Google account" else "Switch Google Account / Change Email",
-                    fontSize = 11.sp,
-                    color = NeonCyan,
-                    fontWeight = FontWeight.Medium
-                )
-                Icon(
-                    imageVector = if (showCustomGoogleInput) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                    contentDescription = null,
-                    tint = NeonCyan,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-
-            AnimatedVisibility(visible = showCustomGoogleInput) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = customGoogleEmail,
-                        onValueChange = { customGoogleEmail = it },
-                        label = { Text("Google Account Email") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = NeonCyan,
-                            unfocusedBorderColor = Color(0xFF333E56),
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White
-                        )
-                    )
                 }
             }
 
@@ -494,39 +428,6 @@ fun AuthScreen(
                 )
             }
 
-            // VIP ADMIN 1-TAP QUICK ACCESS
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable {
-                        viewModel.loginUser(User.VIP_EMAIL)
-                        onAuthSuccess()
-                    }
-                    .testTag("vip_quick_login_button"),
-                shape = RoundedCornerShape(14.dp),
-                color = Color(0xFF141322),
-                border = androidx.compose.foundation.BorderStroke(1.2.dp, NeonGold)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Text(
-                        text = "👑",
-                        fontSize = 16.sp
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "VIP Admin 1-Tap Access (100M Faction & Crown)",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = NeonGold
-                    )
-                }
-            }
-
             // ==============================================================
             // EXPANDABLE SECTION: MORE SIGN-IN & SECURITY OPTIONS
             // ==============================================================
@@ -557,7 +458,7 @@ fun AuthScreen(
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = "More Sign-In & Recovery Options (Mobile, FB, Password)",
+                            text = "More Sign-In & Recovery Options (Mobile, Password)",
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = Color(0xFFCAD4E8)
@@ -604,23 +505,6 @@ fun AuthScreen(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (selectedSecondaryTab == "mobile") Color.Black else Color.White
-                            )
-                        }
-
-                        Button(
-                            onClick = { selectedSecondaryTab = "facebook" },
-                            modifier = Modifier.weight(1f).height(34.dp),
-                            shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (selectedSecondaryTab == "facebook") Color(0xFF1877F2) else Color.Transparent
-                            ),
-                            contentPadding = PaddingValues(0.dp)
-                        ) {
-                            Text(
-                                "Facebook",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
                             )
                         }
 
@@ -832,81 +716,7 @@ fun AuthScreen(
                         }
                     }
 
-                    // TAB B: FACEBOOK LOGIN (META GRAPH API)
-                    if (selectedSecondaryTab == "facebook") {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            val fbAppId = viewModel.facebookAuthManager.getAppId()
-                            val isConfigured = fbAppId.isNotBlank() && !fbAppId.startsWith("$")
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "Facebook Meta Graph API",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF1877F2)
-                                )
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = Color(0xFF1877F2).copy(alpha = 0.2f),
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF1877F2))
-                                ) {
-                                    Text(
-                                        text = if (isConfigured) "App ID: $fbAppId" else "Meta Secure Mode",
-                                        fontSize = 9.sp,
-                                        color = Color.White,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-
-                            OutlinedTextField(
-                                value = facebookIdInput,
-                                onValueChange = { facebookIdInput = it },
-                                label = { Text("Facebook User ID / Profile / Email") },
-                                placeholder = { Text("उदा: fb_creator या account@facebook.com") },
-                                leadingIcon = { Icon(Icons.Default.ThumbUp, contentDescription = null, tint = Color(0xFF1877F2), modifier = Modifier.size(16.dp)) },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-
-                            OutlinedTextField(
-                                value = facebookNameInput,
-                                onValueChange = { facebookNameInput = it },
-                                label = { Text("Display Name (Optional)") },
-                                placeholder = { Text("उदा: MD Naushad Alam") },
-                                leadingIcon = { Icon(Icons.Default.Person, contentDescription = null, tint = Color.Gray, modifier = Modifier.size(16.dp)) },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-
-                            Button(
-                                onClick = {
-                                    val fbId = facebookIdInput.ifEmpty { "facebook_creator" }
-                                    viewModel.loginWithFacebook(fbId, facebookNameInput) {
-                                        onAuthSuccess()
-                                    }
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(44.dp)
-                                    .testTag("facebook_login_button"),
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1877F2))
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.ThumbUp, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Continue with Facebook (Meta API)", fontWeight = FontWeight.Bold, color = Color.White)
-                                }
-                            }
-                        }
-                    }
-
-                    // TAB C: USERNAME & PASSWORD
+                    // TAB B: USERNAME & PASSWORD
                     if (selectedSecondaryTab == "username") {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             var usernameInput by remember { mutableStateOf("") }
