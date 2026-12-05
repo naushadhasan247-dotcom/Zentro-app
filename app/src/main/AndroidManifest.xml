@@ -42,16 +42,9 @@
             android:name="com.startapp.sdk.RETURN_ADS_ENABLED"
             android:value="false" />
 
-        <!-- Meta Facebook Login Application ID & Client Token (Connected to Build System) -->
-        <meta-data
-            android:name="com.facebook.sdk.ApplicationId"
-            android:value="@string/facebook_app_id" />
-        <meta-data
-            android:name="com.facebook.sdk.ClientToken"
-            android:value="@string/facebook_client_token" />
-
         <activity
             android:name=".MainActivity"
+            android:launchMode="singleTask"
             android:exported="true"
             android:label="@string/app_name"
             android:theme="@style/Theme.MyApplication">
