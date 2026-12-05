@@ -410,21 +410,6 @@ fun InstagramSettingsScreen(
                         Spacer(modifier = Modifier.height(10.dp))
 
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = {
-                                    viewModel.adMobManager.showInterstitialAd {
-                                        viewModel.showToast("Sponsored 4K Clip Loaded and Closed")
-                                    }
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("show_interstitial_ad_button"),
-                                shape = RoundedCornerShape(8.dp),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, ZentroCyan)
-                            ) {
-                                Text("Watch Clip", fontSize = 11.sp, color = ZentroCyan)
-                            }
-
                             Button(
                                 onClick = {
                                     viewModel.adMobManager.showRewardedVideoAd { earned ->
