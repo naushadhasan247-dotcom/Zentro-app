@@ -91,6 +91,25 @@ interface ZentroDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertStories(stories: List<Story>)
 
+    // One-time cleanup of demo rows from older builds
+    @Query("DELETE FROM chat_messages WHERE sessionId IN ('chat_shehzadi','chat_kashish','chat_mr_qaish','chat_ncc_girl','chat_mohammad_sheikh','chat_gemini_ai','chat_naushad_vip','chat_faceswap_ai')")
+    suspend fun deleteDemoMessages()
+
+    @Query("DELETE FROM chat_sessions WHERE id IN ('chat_shehzadi','chat_kashish','chat_mr_qaish','chat_ncc_girl','chat_mohammad_sheikh','chat_gemini_ai','chat_naushad_vip','chat_faceswap_ai')")
+    suspend fun deleteDemoChats()
+
+    @Query("DELETE FROM reels WHERE id IN ('reel_1','reel_2','reel_3')")
+    suspend fun deleteDemoReels()
+
+    @Query("DELETE FROM stories WHERE id IN ('story_vip','story_faceswap','story_elena')")
+    suspend fun deleteDemoStories()
+
+    @Query("DELETE FROM follows WHERE followerId IN ('usr_kashish','usr_zoya','usr_karan','usr_mohammad','usr_shehzadi','usr_ncc','usr_qaish') OR followeeId IN ('usr_kashish','usr_zoya','usr_karan','usr_mohammad','usr_shehzadi','usr_ncc','usr_qaish')")
+    suspend fun deleteDemoFollows()
+
+    @Query("DELETE FROM users WHERE id IN ('usr_kashish','usr_zoya','usr_karan','usr_mohammad','usr_shehzadi','usr_ncc','usr_qaish') OR (id = 'vip_admin_naushad' AND rawFollowers >= 100000000)")
+    suspend fun deleteDemoUsers()
+
     // Follow graph
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertFollow(follow: Follow)
