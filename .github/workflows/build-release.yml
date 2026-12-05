@@ -91,12 +91,13 @@ jobs:
               for k, v in vals.items():
                   env_f.write(f"{k}={v}\n")
 
-          lines = ["", "// CI override: final BuildConfig values", "android {", "    defaultConfig {"]
-          for k, v in vals.items():
-              lines.append(f'        buildConfigField("String", "{k}", "\\"{v}\\"")')
-          lines += ["    }", "}", ""]
+          fields = [f'buildConfigField("String", "{k}", "\\"{v}\\"")' for k, v in vals.items()]
+          block = ["", "// CI override: final BuildConfig values", "android {", "    defaultConfig {"]
+          block += ["        " + x for x in fields] + ["    }", "    buildTypes {", '        getByName("release") {']
+          block += ["            " + x for x in fields] + ["        }", '        getByName("debug") {']
+          block += ["            " + x for x in fields] + ["        }", "    }", "}", ""]
           with open("app/build.gradle.kts", "a") as f:
-              f.write("\n".join(lines))
+              f.write("\n".join(block))
           PY
 
           for dir in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
@@ -164,6 +165,11 @@ jobs:
               onEndCall: () -> Unit = {}
           ) { onBack() }
           EOF
+
+      - name: Show gradle BuildConfig lines (debug)
+        run: |
+          grep -n -B2 -A6 "forEach" app/build.gradle.kts | head -60
+          tail -12 app/build.gradle.kts
 
       - name: Generate Release Keystore
         run: |
