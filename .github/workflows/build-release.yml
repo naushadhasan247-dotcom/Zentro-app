@@ -21,7 +21,7 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Apply App Icon, Name & Clean Legacy Agora
+      - name: Apply App Icon, Name & Auto-Fix Legacy Agora
         run: |
           sudo apt-get update && sudo apt-get install -y imagemagick
           for dir in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
@@ -32,12 +32,33 @@ jobs:
           rm -rf app/src/main/res/mipmap-anydpi-v26
           find app/src/main/res -name "strings.xml" -exec sed -i 's/<string name="app_name">.*<\/string>/<string name="app_name">Nestroflox<\/string>/g' {} +
           sed -i 's/.*unsendChatMessage.*/\/\/ unsendChatMessage disabled/g' app/src/main/java/com/example/ui/screens/chat/ChatConversationScreen.kt
-          sed -i 's/.*AgoraRtcManager.*/\/\/ AgoraRtcManager removed/g' app/src/main/java/com/example/ui/viewmodel/ZentroViewModel.kt
+          cat << 'EOF' > app/src/main/java/com/example/service/AgoraRtcManager.kt
+          package com.example.service
+          import android.content.Context
+          import kotlinx.coroutines.flow.MutableStateFlow
+          class AgoraRtcManager(val context: Context? = null) {
+              val isJoined = MutableStateFlow(false)
+              val remoteUsers = MutableStateFlow<List<Int>>(emptyList())
+              val isMuted = MutableStateFlow(false)
+              val isVideoEnabled = MutableStateFlow(true)
+              val isSpeakerOn = MutableStateFlow(true)
+              val isFrontCamera = MutableStateFlow(true)
+              val packetLossPercent = MutableStateFlow(0)
+              fun initialize(appId: String = "") {}
+              fun joinChannel(channelName: String = "", token: String? = null, uid: Int = 0, isVideo: Boolean = true) {}
+              fun leaveChannel() {}
+              fun toggleMute() {}
+              fun toggleVideo() {}
+              fun toggleSpeaker() {}
+              fun switchCamera() {}
+              fun destroy() {}
+          }
+          EOF
           cat << 'EOF' > app/src/main/java/com/example/ui/screens/call/Agora4KCallScreen.kt
           package com.example.ui.screens.call
           import androidx.compose.runtime.Composable
           @Composable
-          fun Agora4KCallScreen(onBack: () -> Unit = {}) { onBack() }
+          fun Agora4KCallScreen(onBack: () -> Unit = {}, onEndCall: () -> Unit = {}) { onBack() }
           EOF
 
       - name: Generate Release Keystore
