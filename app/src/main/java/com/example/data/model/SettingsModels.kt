@@ -7,16 +7,16 @@ data class AccountSettingsState(
     val adPersonalization: Boolean = false,
 
     // How You Use Zentro
-    val savedCount: Int = 18,
-    val archiveCount: Int = 42,
-    val dailyTimeSpentMinutes: Int = 38,
+    val savedCount: Int = 0,
+    val archiveCount: Int = 0,
+    val dailyTimeSpentMinutes: Int = 0,
     val dailyLimitMinutes: Int = 60,
     val pauseAllNotifications: Boolean = false,
     val quietModeEnabled: Boolean = false,
 
     // Who Can See Your Content
     val isAccountPrivate: Boolean = false,
-    val closeFriendsCount: Int = 12,
+    val closeFriendsCount: Int = 0,
     val crosspostToFacebook: Boolean = false,
     val crosspostToThreads: Boolean = true,
     val blockedUsersCount: Int = 0,
