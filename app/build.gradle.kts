@@ -38,8 +38,6 @@ android {
     }
 
     val envInsta = env("INSTA")
-    val envFacebookAppId = env("FACEBOOK_APP_ID", env("FACEBOOK", "000000000000000"))
-    val envFacebookClientToken = env("FACEBOOK_CLIENT_TOKEN", "unset")
     val envGemini = env("GEMINI_API_KEY", "MY_GEMINI_API_KEY")
 
     // AdMob (defaults are Google's public TEST ids, safe for development)
@@ -69,8 +67,6 @@ android {
 
     buildConfigField("boolean", "ADS_TEST_MODE", (env("ADS_TEST_MODE", "false").lowercase() == "true").toString())
     buildConfigField("String", "INSTA", "\"$envInsta\"")
-    buildConfigField("String", "FACEBOOK_APP_ID", "\"$envFacebookAppId\"")
-    buildConfigField("String", "FACEBOOK_CLIENT_TOKEN", "\"$envFacebookClientToken\"")
     buildConfigField("String", "GEMINI_API_KEY", "\"$envGemini\"")
     buildConfigField("String", "ADMOB_APP_ID", "\"$envAdMobAppId\"")
     buildConfigField("String", "ADMOB_REWARDED_UNIT_ID", "\"$envAdMobRewarded\"")
@@ -84,8 +80,6 @@ android {
 
     resValue("string", "admob_app_id", envAdMobAppId)
     resValue("string", "admob_rewarded_unit_id", envAdMobRewarded)
-    resValue("string", "facebook_app_id", envFacebookAppId)
-    resValue("string", "facebook_client_token", envFacebookClientToken)
     // Start.io needs a non-empty value in the manifest; the SDK is only initialised when the real id is set.
     resValue("string", "startio_app_id", envStartIoAppId.ifEmpty { "000000000" })
   }
