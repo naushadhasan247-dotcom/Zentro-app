@@ -56,18 +56,7 @@ fun ExploreSearchScreen(
     // Filter users according to search query and category
     val filteredUsers = remember(allUsers, searchQuery, selectedCategory) {
         val q = searchQuery.trim().lowercase()
-        val baseList = if (allUsers.isEmpty()) {
-            listOf(
-                User.createProfile(User.VIP_EMAIL),
-                User("u1", "kashish@nestroflox.com", "Kashish Khan", "kashish_khan_official", "Content Creator • 4K Aesthetic Vibes ✨", "zentro_vip_hero", true, "2.4M", "142", "128"),
-                User("u2", "zoya@nestroflox.com", "Zoya Mirza", "zoyamirza", "Minimalist dark luxury themes & Silicon Studio 🖤", "zentro_vip_hero", true, "850K", "95", "84"),
-                User("u3", "karan@nestroflox.com", "Karan Sharma", "karan_apex", "Late night engineering & 4K realtime matrices ⚡", "zentro_vip_hero", false, "420K", "210", "45"),
-                User("u4", "mohammad@nestroflox.com", "❤️ मोहम्मद शेख 🫀", "mohammad_sheikh_4k", "4K Mobile Cinematic Creator 📱", "zentro_vip_hero", true, "1.2M", "88", "210"),
-                User("u5", "shehzadi@nestroflox.com", "Shehzadi Reshma", "shehzadireshma8696634", "Live streaming & creative reels daily 🌸", "zentro_chat_bg", false, "310K", "340", "56"),
-                User("u6", "ncc@nestroflox.com", "ツღncc girl", "ncc_girl_official", "NCC Cadet • Patriotic & Fitness Motivation 🇮🇳", "zentro_chat_bg", false, "180K", "120", "34"),
-                User("u7", "mr_qaish_002@nestroflox.com", "Mr. Qaish", "mr_qaish_002", "Follow back required to unlock chat & calls 🔐", "ic_zentro_logo", false, "95K", "150", "19")
-            )
-        } else allUsers
+        val baseList = allUsers
 
         baseList.filter { u ->
             val matchQuery = if (q.isEmpty()) true else {
