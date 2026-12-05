@@ -36,7 +36,14 @@ jobs:
           package com.example.service
           import android.content.Context
           import kotlinx.coroutines.flow.MutableStateFlow
-          class AgoraRtcManager(val context: Context? = null) {
+          data class LegacyCallState(
+              val isInCall: Boolean = false,
+              val isVideo: Boolean = false,
+              val channelName: String = "",
+              val remoteUid: Int = 0
+          )
+          class AgoraRtcManager(val context: Context? = null, val selfIdProvider: (() -> String)? = null) {
+              val callState = MutableStateFlow(LegacyCallState())
               val isJoined = MutableStateFlow(false)
               val remoteUsers = MutableStateFlow<List<Int>>(emptyList())
               val isMuted = MutableStateFlow(false)
@@ -45,6 +52,8 @@ jobs:
               val isFrontCamera = MutableStateFlow(true)
               val packetLossPercent = MutableStateFlow(0)
               fun initialize(appId: String = "") {}
+              fun startCall(channelName: String = "", isVideo: Boolean = true, remoteName: String = "", remoteId: String = "", token: String? = null) {}
+              fun endCall() {}
               fun joinChannel(channelName: String = "", token: String? = null, uid: Int = 0, isVideo: Boolean = true) {}
               fun leaveChannel() {}
               fun toggleMute() {}
@@ -58,7 +67,12 @@ jobs:
           package com.example.ui.screens.call
           import androidx.compose.runtime.Composable
           @Composable
-          fun Agora4KCallScreen(onBack: () -> Unit = {}, onEndCall: () -> Unit = {}) { onBack() }
+          fun Agora4KCallScreen(
+              viewModel: Any? = null,
+              agoraManager: Any? = null,
+              onBack: () -> Unit = {},
+              onEndCall: () -> Unit = {}
+          ) { onBack() }
           EOF
 
       - name: Generate Release Keystore
