@@ -2,35 +2,24 @@ package com.example.config
 
 import com.example.BuildConfig
 
-/**
- * Central, non-secret runtime configuration.
- * Set values through GitHub Actions Secrets or a local .env file.
- * NEVER place Supabase service_role, Cloudflare R2 secret keys, or OneSignal REST keys in the APK.
- */
 object AppConfig {
-    // Supabase public project settings
     private const val SUPABASE_URL = ""
     private const val SUPABASE_ANON_KEY = ""
 
-    // Cloudinary unsigned upload settings (public cloud name + unsigned preset only)
     private const val CLOUDINARY_CLOUD_NAME = ""
     private const val CLOUDINARY_UPLOAD_PRESET = ""
 
-    // Cloudflare R2: uploads must go through a Worker that issues short-lived signed URLs
     private const val R2_ACCOUNT_ID = ""
     private const val R2_BUCKET = ""
     private const val R2_PUBLIC_BASE_URL = ""
     private const val R2_UPLOAD_ENDPOINT = ""
 
-    // TURN credentials should be short-lived credentials issued by a backend in production
     private const val TURN_URL = ""
     private const val TURN_USERNAME = ""
     private const val TURN_CREDENTIAL = ""
 
-    // OneSignal App ID is public; REST API key is server-only
     private const val ONESIGNAL_APP_ID = ""
 
-    // Ads: placement/game IDs are identifiers, not secret keys
     private const val UNITY_GAME_ID = ""
     private const val UNITY_REWARDED_PLACEMENT = "Rewarded_Android"
     private const val UNITY_INTERSTITIAL_PLACEMENT = "Interstitial_Android"
@@ -39,8 +28,13 @@ object AppConfig {
     private const val ADMOB_REWARDED_UNIT_ID = "ca-app-pub-3940256099942544/5224354917"
     private const val ADMOB_INTERSTITIAL_UNIT_ID = "ca-app-pub-3940256099942544/1033173712"
 
-    // Admin identity is only a UI hint. Authorization MUST be enforced by Supabase Auth JWT + RLS/RPC.
-    const val ADMIN_EMAIL = "naushadalam5507@gmail.com"
+    const val ADMIN_EMAIL = "noushadalam5507@gmail.com"
+    val ADMIN_EMAILS = setOf("noushadalam5507@gmail.com", "naushadalam5507@gmail.com")
+
+    fun isAdminEmail(email: String?): Boolean {
+        val clean = email?.trim()?.lowercase() ?: return false
+        return clean in ADMIN_EMAILS
+    }
 
     val supabaseUrl get() = SUPABASE_URL.ifBlank { BuildConfig.SUPABASE_URL }
     val supabaseAnonKey get() = SUPABASE_ANON_KEY.ifBlank { BuildConfig.SUPABASE_ANON_KEY }
