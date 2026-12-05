@@ -42,12 +42,20 @@ jobs:
           RAW_GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           RAW_OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           RAW_TRUECALLER_CLIENT_ID: ${{ secrets.TRUECALLER_CLIENT_ID }}
+          RAW_ONESIGNAL_APP_ID: ${{ secrets.ONESIGNAL_APP_ID }}
+          RAW_R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          RAW_R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          RAW_R2_PUBLIC_BASE_URL: ${{ secrets.R2_PUBLIC_BASE_URL }}
+          RAW_R2_UPLOAD_ENDPOINT: ${{ secrets.R2_UPLOAD_ENDPOINT }}
+          RAW_AGORA_APP_ID: ${{ secrets.AGORA_APP_ID }}
+          RAW_AGORA_TOKEN: ${{ secrets.AGORA_TOKEN }}
         run: |
           sudo apt-get update && sudo apt-get install -y imagemagick
           python3 - << 'PY'
           import os
           def c(k, d):
-              return (os.environ.get("RAW_" + k) or d).strip().replace("\r", "").replace("\n", "")
+              v = (os.environ.get("RAW_" + k) or d)
+              return v.replace("\r", "").replace("\n", "").replace('"', "").replace("\\", "").strip()
 
           vals = {
               "SUPABASE_URL": c("SUPABASE_URL", "https://supabase.co"),
@@ -69,15 +77,26 @@ jobs:
               "GEMINI_API_KEY": c("GEMINI_API_KEY", "none"),
               "OPENROUTER_API_KEY": c("OPENROUTER_API_KEY", "none"),
               "TRUECALLER_CLIENT_ID": c("TRUECALLER_CLIENT_ID", "none"),
-              "ONESIGNAL_APP_ID": "none",
-              "R2_ACCOUNT_ID": "none",
-              "R2_BUCKET": "none",
-              "R2_PUBLIC_BASE_URL": "none",
-              "R2_UPLOAD_ENDPOINT": "none",
+              "ONESIGNAL_APP_ID": c("ONESIGNAL_APP_ID", "none"),
+              "R2_ACCOUNT_ID": c("R2_ACCOUNT_ID", "none"),
+              "R2_BUCKET": c("R2_BUCKET", "none"),
+              "R2_PUBLIC_BASE_URL": c("R2_PUBLIC_BASE_URL", "none"),
+              "R2_UPLOAD_ENDPOINT": c("R2_UPLOAD_ENDPOINT", "none"),
+              "AGORA_APP_ID": c("AGORA_APP_ID", "none"),
+              "AGORA_TOKEN": c("AGORA_TOKEN", "none"),
+              "INSTA": "none",
           }
+
           with open(os.environ["GITHUB_ENV"], "a") as env_f:
               for k, v in vals.items():
                   env_f.write(f"{k}={v}\n")
+
+          lines = ["", "// CI override: final BuildConfig values", "android {", "    defaultConfig {"]
+          for k, v in vals.items():
+              lines.append(f'        buildConfigField("String", "{k}", "\\"{v}\\"")')
+          lines += ["    }", "}", ""]
+          with open("app/build.gradle.kts", "a") as f:
+              f.write("\n".join(lines))
           PY
 
           for dir in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
@@ -156,6 +175,7 @@ jobs:
           STORE_PASSWORD: nestroflox123
           KEY_PASSWORD: nestroflox123
           VERSION_CODE: ${{ github.run_number }}
+          APP_VERSION_CODE: ${{ github.run_number }}
         run: |
           rm -rf app/build
           gradle assembleRelease bundleRelease --no-build-cache
