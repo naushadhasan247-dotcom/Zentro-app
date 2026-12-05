@@ -40,10 +40,16 @@ jobs:
               val isInCall: Boolean = false,
               val isVideo: Boolean = false,
               val channelName: String = "",
+              val peerName: String = "",
+              val peerHandle: String = "",
+              val remoteName: String = "",
+              val remoteId: String = "",
               val remoteUid: Int = 0
           )
-          class AgoraRtcManager(val context: Context? = null, val selfIdProvider: (() -> String)? = null) {
+          class AgoraRtcManager(val context: Context? = null, var selfIdProvider: (() -> String)? = null) {
+              constructor(context: Context?, scope: Any?) : this(context, null)
               val callState = MutableStateFlow(LegacyCallState())
+              val isInCall = MutableStateFlow(false)
               val isJoined = MutableStateFlow(false)
               val remoteUsers = MutableStateFlow<List<Int>>(emptyList())
               val isMuted = MutableStateFlow(false)
@@ -52,7 +58,15 @@ jobs:
               val isFrontCamera = MutableStateFlow(true)
               val packetLossPercent = MutableStateFlow(0)
               fun initialize(appId: String = "") {}
-              fun startCall(channelName: String = "", isVideo: Boolean = true, remoteName: String = "", remoteId: String = "", token: String? = null) {}
+              fun startCall(
+                  channelName: String = "",
+                  isVideo: Boolean = true,
+                  peerName: String = "",
+                  peerHandle: String = "",
+                  remoteName: String = "",
+                  remoteId: String = "",
+                  token: String? = null
+              ) {}
               fun endCall() {}
               fun joinChannel(channelName: String = "", token: String? = null, uid: Int = 0, isVideo: Boolean = true) {}
               fun leaveChannel() {}
