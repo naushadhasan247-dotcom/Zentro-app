@@ -21,7 +21,7 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Inject Keys, Icon, Name & Auto-Fix in Actual Project Root
+      - name: Inject Keys, Icon, Name & Auto-Fix Legacy Code
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
@@ -44,13 +44,8 @@ jobs:
           TRUECALLER_CLIENT_ID: ${{ secrets.TRUECALLER_CLIENT_ID }}
         run: |
           sudo apt-get update && sudo apt-get install -y imagemagick
-          PROJ_DIR="."
-          if [ -d "Zentro-app/app" ]; then PROJ_DIR="Zentro-app"; fi
-          echo "PROJ_DIR=$PROJ_DIR" >> $GITHUB_ENV
-
           python3 - << 'PY'
           import os
-          proj = "Zentro-app" if os.path.isdir("Zentro-app/app") else "."
           vals = {
               "SUPABASE_URL": os.environ.get("SUPABASE_URL") or "https://supabase.co",
               "SUPABASE_ANON_KEY": os.environ.get("SUPABASE_ANON_KEY") or "sb_publishable_IyHGcfHK8u-YLJxnHvuOTQ_BR2l5nUh",
@@ -77,35 +72,37 @@ jobs:
               "R2_PUBLIC_BASE_URL": "none",
               "R2_UPLOAD_ENDPOINT": "none",
           }
-          for target in [".", proj]:
-              gp = os.path.join(target, "gradle.properties")
+          for fn in ("gradle.properties", "local.properties", "secrets.properties"):
               lines = []
-              if os.path.exists(gp):
-                  with open(gp) as f:
+              if os.path.exists(fn):
+                  with open(fn) as f:
                       for line in f:
                           k = line.split("=", 1)[0].strip()
                           if k not in vals:
                               lines.append(line.rstrip("\n"))
               for k, v in vals.items():
                   lines.append(f"{k}={v}")
-              with open(gp, "w") as f:
+              with open(fn, "w") as f:
                   f.write("\n".join(lines) + "\n")
-              for fn in ("local.properties", "secrets.properties"):
-                  with open(os.path.join(target, fn), "w") as f:
-                      for k, v in vals.items():
-                          f.write(f"{k}={v}\n")
+          with open("app/build.gradle.kts") as f:
+              g = f.read()
+          for k, v in vals.items():
+              g = g.replace(f'System.getenv("{k}") ?: ""', f'"{v}"')
+              g = g.replace(f'System.getenv("{k}")', f'"{v}"')
+          with open("app/build.gradle.kts", "w") as f:
+              f.write(g)
           PY
 
           for dir in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
-            mkdir -p "$PROJ_DIR/app/src/main/res/$dir"
-            convert app_icon.png -resize 192x192 "$PROJ_DIR/app/src/main/res/$dir/ic_launcher.png"
-            convert app_icon.png -resize 192x192 "$PROJ_DIR/app/src/main/res/$dir/ic_launcher_round.png"
+            mkdir -p app/src/main/res/$dir
+            convert app_icon.png -resize 192x192 app/src/main/res/$dir/ic_launcher.png
+            convert app_icon.png -resize 192x192 app/src/main/res/$dir/ic_launcher_round.png
           done
-          rm -rf "$PROJ_DIR/app/src/main/res/mipmap-anydpi-v26"
-          find "$PROJ_DIR/app/src/main/res" -name "strings.xml" -exec sed -i 's/<string name="app_name">.*<\/string>/<string name="app_name">Nestroflox<\/string>/g' {} +
-          sed -i 's/.*unsendChatMessage.*/\/\/ unsendChatMessage disabled/g' "$PROJ_DIR/app/src/main/java/com/example/ui/screens/chat/ChatConversationScreen.kt"
-          sed -i '1i @file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)' "$PROJ_DIR/app/src/main/java/com/example/ui/screens/chat/ChatConversationScreen.kt"
-          cat << 'EOF' > "$PROJ_DIR/app/src/main/java/com/example/service/AgoraRtcManager.kt"
+          rm -rf app/src/main/res/mipmap-anydpi-v26
+          find app/src/main/res -name "strings.xml" -exec sed -i 's/<string name="app_name">.*<\/string>/<string name="app_name">Nestroflox<\/string>/g' {} +
+          sed -i 's/.*unsendChatMessage.*/\/\/ unsendChatMessage disabled/g' app/src/main/java/com/example/ui/screens/chat/ChatConversationScreen.kt
+          sed -i '1i @file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)' app/src/main/java/com/example/ui/screens/chat/ChatConversationScreen.kt
+          cat << 'EOF' > app/src/main/java/com/example/service/AgoraRtcManager.kt
           package com.example.service
           import android.content.Context
           import kotlinx.coroutines.flow.MutableStateFlow
@@ -150,7 +147,7 @@ jobs:
               fun destroy() {}
           }
           EOF
-          cat << 'EOF' > "$PROJ_DIR/app/src/main/java/com/example/ui/screens/call/Agora4KCallScreen.kt"
+          cat << 'EOF' > app/src/main/java/com/example/ui/screens/call/Agora4KCallScreen.kt
           package com.example.ui.screens.call
           import androidx.compose.runtime.Composable
           @Composable
@@ -164,26 +161,25 @@ jobs:
 
       - name: Generate Release Keystore
         run: |
-          keytool -genkeypair -v -keystore "$PROJ_DIR/my-upload-key.jks" -alias upload -keyalg RSA -keysize 2048 -validity 10000 -storepass nestroflox123 -keypass nestroflox123 -dname "CN=Nestroflox, OU=App, O=ArshFaris, L=Sariya, S=JH, C=IN"
+          keytool -genkeypair -v -keystore my-upload-key.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000 -storepass nestroflox123 -keypass nestroflox123 -dname "CN=Nestroflox, OU=App, O=ArshFaris, L=Sariya, S=JH, C=IN"
 
       - name: Build Signed Release APK & Play Store AAB
-        working-directory: ${{ env.PROJ_DIR }}
         env:
-          KEYSTORE_PATH: ${{ github.workspace }}/${{ env.PROJ_DIR }}/my-upload-key.jks
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
           STORE_PASSWORD: nestroflox123
           KEY_PASSWORD: nestroflox123
           VERSION_CODE: ${{ github.run_number }}
         run: |
-          gradle assembleRelease bundleRelease
+          gradle assembleRelease bundleRelease --no-build-cache
 
       - name: Upload Release APK (For Phone, Uptodown, APKPure)
         uses: actions/upload-artifact@v4
         with:
           name: Nestroflox-Release-APK
-          path: ${{ env.PROJ_DIR }}/app/build/outputs/apk/release/*.apk
+          path: app/build/outputs/apk/release/*.apk
 
       - name: Upload Release AAB (For Google Play Store)
         uses: actions/upload-artifact@v4
         with:
           name: Nestroflox-PlayStore-AAB
-          path: ${{ env.PROJ_DIR }}/app/build/outputs/bundle/release/*.aab
+          path: app/build/outputs/bundle/release/*.aab
