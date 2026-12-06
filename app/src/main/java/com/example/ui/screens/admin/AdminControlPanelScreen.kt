@@ -54,12 +54,12 @@ fun AdminControlPanelScreen(viewModel: ZentroViewModel, onBack: () -> Unit) {
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad)) {
             when {
-                !currentUser.isVipAdmin -> Notice("ACCESS DENIED", "यह Supabase-authenticated admin account के लिए उपलब्ध है।")
+                !currentUser.isVipAdmin -> Notice("ACCESS DENIED", "This area is available to an authenticated administrator.")
                 !cloud.isConfigured -> Notice(
-                    "Supabase सेट नहीं है",
-                    "AppConfig.kt में SUPABASE_URL और SUPABASE_ANON_KEY भरें (या GitHub Secrets में डालें), फिर ऐप दोबारा बनाएँ।"
+                    "Cloud service unavailable",
+                    "Cloud credentials are unavailable. Configure the app environment before building."
                 )
-                !verified -> Notice("Admin सत्यापन जारी है", "Supabase आपकी Google sign-in session की जाँच कर रहा है।")
+                !verified -> Notice("Verifying administrator access", "Verifying your signed-in session.")
                 else -> AdminTabs(viewModel)
             }
         }
@@ -117,13 +117,13 @@ private fun StatsTab(token: String) {
         if (error.isNotBlank()) item { Text("⚠ $error", color = ZentroNeonPink, fontSize = 12.sp) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatCard(Modifier.weight(1f), "कुल यूज़र्स", stats.totalUsers.toString(), ZentroCyan)
-                StatCard(Modifier.weight(1f), "आज के नए", stats.newToday.toString(), ZentroGreen)
+                StatCard(Modifier.weight(1f), "Total users", stats.totalUsers.toString(), ZentroCyan)
+                StatCard(Modifier.weight(1f), "New today", stats.newToday.toString(), ZentroGreen)
             }
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatCard(Modifier.weight(1f), "अभी Online", stats.onlineNow.toString(), ZentroGold)
+                StatCard(Modifier.weight(1f), "Online now", stats.onlineNow.toString(), ZentroGold)
                 StatCard(Modifier.weight(1f), "Banned", stats.banned.toString(), ZentroNeonPink)
             }
         }
@@ -180,10 +180,10 @@ private fun UsersTab(token: String, toast: (String) -> Unit) {
     Column(Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(query, { query = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("नाम / username / email खोजें") })
+            placeholder = { Text("Search name, username, or email") })
         Row(verticalAlignment = Alignment.CenterVertically) {
             Switch(checked = onlineOnly, onCheckedChange = { onlineOnly = it })
-            Spacer(Modifier.width(8.dp)); Text("सिर्फ़ Online", color = Color.White, fontSize = 12.sp)
+            Spacer(Modifier.width(8.dp)); Text("Online only", color = Color.White, fontSize = 12.sp)
             Spacer(Modifier.weight(1f))
             TextButton(onClick = { reload++ }) { Text("Refresh") }
         }
@@ -258,11 +258,11 @@ private fun ManageUserDialog(u: RemoteProfile, token: String, toast: (String) ->
                     SwitchRow("Pro Mode (is_pro)", pro) { pro = it }
                     SwitchRow("Verified Blue Tick", blue) { blue = it }
                     SwitchRow("Golden VIP Badge", gold) { gold = it }
-                    Button(onClick = { act("✅ Badges सेव हुए") { CloudRepository.adminSetFlags(token, u.id, pro, blue, gold) } },
+                    Button(onClick = { act("✅ Badges saved") { CloudRepository.adminSetFlags(token, u.id, pro, blue, gold) } },
                         modifier = Modifier.fillMaxWidth()) { Text("Save Badges") }
                 }
                 item {
-                    Text("Followers Booster (अभी: ${u.followers})", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text("Followers Booster (Current: ${u.followers})", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     NumField("Followers", followers, { followers = it }, Modifier.fillMaxWidth())
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { followers.toLongOrNull()?.let { v -> act("✅ +$v followers") { CloudRepository.adminBoostFollowers(token, u.id, v, false) } } },
@@ -272,28 +272,28 @@ private fun ManageUserDialog(u: RemoteProfile, token: String, toast: (String) ->
                     }
                 }
                 item {
-                    Text("Likes & Views (इस यूज़र की सभी Reels पर)", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text("Likes & Views (all reels by this user)", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         NumField("Likes", likes, { likes = it }, Modifier.weight(1f))
                         NumField("Views", views, { views = it }, Modifier.weight(1f))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { act("✅ Likes/Views बढ़ाए") { CloudRepository.adminBoostReels(token, u.id, null, likes.toLongOrNull() ?: 0, views.toLongOrNull() ?: 0, false) } },
+                        Button(onClick = { act("✅ Likes and views increased") { CloudRepository.adminBoostReels(token, u.id, null, likes.toLongOrNull() ?: 0, views.toLongOrNull() ?: 0, false) } },
                             modifier = Modifier.weight(1f)) { Text("Add +") }
-                        OutlinedButton(onClick = { act("✅ Likes/Views सेट हुए") { CloudRepository.adminBoostReels(token, u.id, null, likes.toLongOrNull() ?: 0, views.toLongOrNull() ?: 0, true) } },
+                        OutlinedButton(onClick = { act("✅ Likes and views updated") { CloudRepository.adminBoostReels(token, u.id, null, likes.toLongOrNull() ?: 0, views.toLongOrNull() ?: 0, true) } },
                             modifier = Modifier.weight(1f)) { Text("Set =") }
                     }
                 }
                 item {
-                    Text(if (u.isBanned) "यह यूज़र Banned है" else "Block / Ban", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = ZentroNeonPink)
+                    Text(if (u.isBanned) "This user is restricted" else "Block / Ban", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = ZentroNeonPink)
                     if (!u.isBanned) {
-                        OutlinedTextField(reason, { reason = it }, label = { Text("कारण (optional)") }, modifier = Modifier.fillMaxWidth())
-                        SwitchRow("Device भी ब्लॉक करें", blockDevice) { blockDevice = it }
+                        OutlinedTextField(reason, { reason = it }, label = { Text("Reason (optional)") }, modifier = Modifier.fillMaxWidth())
+                        SwitchRow("Block device too", blockDevice) { blockDevice = it }
                         Button(onClick = { act("🚫 Banned") { CloudRepository.adminSetBan(token, u.id, true, reason, blockDevice) } },
                             colors = ButtonDefaults.buttonColors(containerColor = ZentroNeonPink), modifier = Modifier.fillMaxWidth()) { Text("Ban User") }
                     } else {
                         Button(onClick = { act("✅ Unbanned") { CloudRepository.adminSetBan(token, u.id, false, "", false) } },
-                            modifier = Modifier.fillMaxWidth()) { Text("Unban (device भी खुलेगा)") }
+                            modifier = Modifier.fillMaxWidth()) { Text("Unban (also unblock device)") }
                     }
                 }
             }
@@ -329,7 +329,7 @@ private fun ReelsTab(vm: ZentroViewModel, token: String, toast: (String) -> Unit
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Spacer(Modifier.height(8.dp))
-            Text("नई Reel डालें", color = Color.White, fontWeight = FontWeight.Bold)
+            Text("Publish new reel", color = Color.White, fontWeight = FontWeight.Bold)
             OutlinedTextField(author, { author = it }, label = { Text("Author user id") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(caption, { caption = it }, label = { Text("Caption") }, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(video, { video = it }, label = { Text("Video URL (Cloudinary / R2)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -345,7 +345,7 @@ private fun ReelsTab(vm: ZentroViewModel, token: String, toast: (String) -> Unit
                     scope.launch {
                         CloudRepository.adminAddReel(token, author.trim(), caption, video.trim(), thumb.trim(), audio,
                             likes.toLongOrNull() ?: 0, views.toLongOrNull() ?: 0)
-                            .onSuccess { toast("✅ Reel पोस्ट हो गई"); caption = ""; video = ""; thumb = ""; vm.cloud.refreshNow() }
+                            .onSuccess { toast("✅ Reel published"); caption = ""; video = ""; thumb = ""; vm.cloud.refreshNow() }
                             .onFailure { toast("❌ ${it.message}") }
                     }
                 },
@@ -364,7 +364,7 @@ private fun ReelsTab(vm: ZentroViewModel, token: String, toast: (String) -> Unit
                         TextButton(onClick = {
                             scope.launch {
                                 CloudRepository.adminDeleteReel(token, r.id)
-                                    .onSuccess { toast("🗑 Reel हटा दी"); vm.cloud.refreshNow() }
+                                    .onSuccess { toast("🗑 Reel deleted"); vm.cloud.refreshNow() }
                                     .onFailure { toast("❌ ${it.message}") }
                             }
                         }) { Text("Delete", color = ZentroNeonPink) }
@@ -390,7 +390,7 @@ private fun ReelsTab(vm: ZentroViewModel, token: String, toast: (String) -> Unit
                 TextButton(onClick = {
                     scope.launch {
                         CloudRepository.adminBoostReels(token, null, id, l.toLongOrNull() ?: 0, v.toLongOrNull() ?: 0, false)
-                            .onSuccess { toast("✅ बढ़ा दिए"); vm.cloud.refreshNow() }.onFailure { toast("❌ ${it.message}") }
+                            .onSuccess { toast("✅ Updated successfully"); vm.cloud.refreshNow() }.onFailure { toast("❌ ${it.message}") }
                         boostFor = null
                     }
                 }) { Text("Add +") }
@@ -409,19 +409,19 @@ private fun BroadcastTab(token: String, toast: (String) -> Unit) {
     var hours by remember { mutableStateOf("24") }
     Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Global Broadcast", color = Color.White, fontWeight = FontWeight.Bold)
-        Text("हर यूज़र के ऐप में एक बार पॉप-अप के रूप में दिखेगा (ऐप खुला हो तो ~45 सेकंड में)।", color = ZentroTextSecondary, fontSize = 12.sp)
+        Text("A one-time pop-up will be shown while the app is active.", color = ZentroTextSecondary, fontSize = 12.sp)
         OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(message, { message = it }, label = { Text("Notice / Announcement") }, modifier = Modifier.fillMaxWidth().heightIn(min = 100.dp))
-        NumField("कितने घंटे दिखे (0 = हमेशा)", hours, { hours = it }, Modifier.fillMaxWidth())
+        NumField("Display duration in hours (0 = always)", hours, { hours = it }, Modifier.fillMaxWidth())
         Button(enabled = message.isNotBlank(), modifier = Modifier.fillMaxWidth(), onClick = {
             scope.launch {
                 CloudRepository.adminPostBroadcast(token, title, message, hours.toIntOrNull() ?: 24)
-                    .onSuccess { toast("📢 सभी यूज़र्स को भेज दिया"); message = "" }.onFailure { toast("❌ ${it.message}") }
+                    .onSuccess { toast("📢 Sent to all users"); message = "" }.onFailure { toast("❌ ${it.message}") }
             }
-        }) { Text("सभी को भेजें") }
+        }) { Text("Send to everyone") }
         OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = {
-            scope.launch { CloudRepository.adminClearBroadcasts(token).onSuccess { toast("✅ पुराने notices बंद") }.onFailure { toast("❌ ${it.message}") } }
-        }) { Text("सारे Active Notices बंद करें") }
+            scope.launch { CloudRepository.adminClearBroadcasts(token).onSuccess { toast("✅ Old notices cleared") }.onFailure { toast("❌ ${it.message}") } }
+        }) { Text("Clear all active notices") }
     }
 }
 
@@ -442,14 +442,14 @@ private fun SystemTab(vm: ZentroViewModel, token: String, toast: (String) -> Uni
     LazyColumn(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Text("Maintenance Mode", color = Color.White, fontWeight = FontWeight.Bold)
-            Text("ON होने पर आम यूज़र्स को Maintenance स्क्रीन दिखेगी; allowlisted Google accounts को Supabase JWT से verify किया जाता है।", color = ZentroTextSecondary, fontSize = 12.sp)
+            Text("When enabled, regular users see the maintenance screen. Authorized administrator accounts bypass it.", color = ZentroTextSecondary, fontSize = 12.sp)
             SwitchRow("Maintenance ON", maint) { maint = it }
             OutlinedTextField(maintMsg, { maintMsg = it }, label = { Text("Maintenance message") }, modifier = Modifier.fillMaxWidth())
         }
         item {
             Spacer(Modifier.height(8.dp))
             Text("Force Update", color = Color.White, fontWeight = FontWeight.Bold)
-            Text("इस फ़ोन का version code: ${vm.cloud.myVersionCode}. latest_version_code इससे ज़्यादा हो और Force ON हो तो सब पुराने वर्ज़न पर पूरा-स्क्रीन अपडेट आएगा।", color = ZentroTextSecondary, fontSize = 12.sp)
+            Text("Installed version: ${vm.cloud.myVersionCode}. Users below the required version will see a blocking update screen.", color = ZentroTextSecondary, fontSize = 12.sp)
             SwitchRow("Force update ON", force) { force = it }
             NumField("latest_version_code", code, { code = it }, Modifier.fillMaxWidth())
             OutlinedTextField(apk, { apk = it }, label = { Text("apk_download_url (GitHub Release link)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -457,13 +457,13 @@ private fun SystemTab(vm: ZentroViewModel, token: String, toast: (String) -> Uni
         }
         item {
             Spacer(Modifier.height(8.dp))
-            Text("Bad-Word Filter (extra शब्द, comma से अलग)", color = Color.White, fontWeight = FontWeight.Bold)
+            Text("Bad-Word Filter (additional comma-separated terms)", color = Color.White, fontWeight = FontWeight.Bold)
             OutlinedTextField(bad, { bad = it }, label = { Text("word1, word2, ...") }, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(8.dp))
             Button(modifier = Modifier.fillMaxWidth().height(50.dp), onClick = {
                 scope.launch {
                     CloudRepository.adminUpdateConfig(token, RemoteConfig(code.toIntOrNull() ?: base.latestVersionCode, force, apk.trim(), updMsg, maint, maintMsg, bad))
-                        .onSuccess { toast("✅ Config सेव हो गया"); vm.cloud.refreshNow() }.onFailure { toast("❌ ${it.message}") }
+                        .onSuccess { toast("✅ Configuration saved"); vm.cloud.refreshNow() }.onFailure { toast("❌ ${it.message}") }
                 }
             }) { Text("Save All") }
             Spacer(Modifier.height(16.dp))
@@ -488,7 +488,7 @@ private fun CallsTab(vm: ZentroViewModel, token: String, toast: (String) -> Unit
         item {
             Text("Call engine", color = Color.White, fontWeight = FontWeight.Bold)
             Text(
-                "WebRTC is the default route and avoids Agora usage charges; Supabase, network, and TURN costs or limits may still apply. Auto can incur Agora charges after fallback.",
+                "WebRTC is the default route and avoids Agora usage charges; the backend, network, and TURN services may still have costs or limits. Auto can incur Agora charges after fallback.",
                 color = ZentroTextSecondary,
                 fontSize = 12.sp
             )
@@ -518,7 +518,7 @@ private fun CallsTab(vm: ZentroViewModel, token: String, toast: (String) -> Unit
                 label = { Text("Agora App ID") },
                 supportingText = {
                     Text(
-                        "Public identifier only (32 hex characters). Keep the App Certificate in Supabase Function secrets.",
+                        "Public identifier only (32 hex characters). Keep the App Certificate in server-side function secrets.",
                         color = ZentroTextSecondary
                     )
                 },
@@ -529,7 +529,7 @@ private fun CallsTab(vm: ZentroViewModel, token: String, toast: (String) -> Unit
                 Text("Agora/App ID is required for this mode.", color = ZentroNeonPink, fontSize = 12.sp)
             }
             Text(
-                "Deploy the agora-call-token Edge Function and set AGORA_APP_CERTIFICATE as a Supabase Function secret before enabling Agora.",
+                "Deploy the agora-call-token Edge Function and set AGORA_APP_CERTIFICATE as a server-side function secret before enabling Agora.",
                 color = ZentroTextSecondary,
                 fontSize = 11.sp
             )
@@ -569,10 +569,10 @@ private fun ReportsTab(token: String, toast: (String) -> Unit) {
                 Column(Modifier.fillMaxWidth().padding(10.dp)) {
                     Text("[${r.status}] ${r.reportedUserId}", color = ZentroGold, fontSize = 11.sp)
                     Text(r.messageText, color = Color.White, fontSize = 13.sp)
-                    if (r.reason.isNotBlank()) Text("कारण: ${r.reason}", color = ZentroTextSecondary, fontSize = 11.sp)
+                    if (r.reason.isNotBlank()) Text("Reason: ${r.reason}", color = ZentroTextSecondary, fontSize = 11.sp)
                     if (r.status == "open") Row {
                         TextButton(onClick = { scope.launch { CloudRepository.adminResolveReport(token, r.id, false).onSuccess { reload++ }.onFailure { toast("❌ ${it.message}") } } }) { Text("Dismiss") }
-                        TextButton(onClick = { scope.launch { CloudRepository.adminResolveReport(token, r.id, true).onSuccess { toast("🚫 यूज़र Ban"); reload++ }.onFailure { toast("❌ ${it.message}") } } }) { Text("Ban sender", color = ZentroNeonPink) }
+                        TextButton(onClick = { scope.launch { CloudRepository.adminResolveReport(token, r.id, true).onSuccess { toast("🚫 User restricted"); reload++ }.onFailure { toast("❌ ${it.message}") } } }) { Text("Ban sender", color = ZentroNeonPink) }
                     }
                 }
             }
