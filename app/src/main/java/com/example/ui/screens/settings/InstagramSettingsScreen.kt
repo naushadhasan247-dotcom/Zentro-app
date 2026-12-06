@@ -23,7 +23,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ui.components.AdMobBannerView
 import com.example.ui.components.PrivateVaultDialog
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.ZentroViewModel
@@ -36,8 +35,6 @@ fun InstagramSettingsScreen(
     onOpenFaceSwap: () -> Unit = { viewModel.navigateTo("faceswap") }
 ) {
     val settings by viewModel.settingsState.collectAsState()
-    val adState by viewModel.adMobManager.adState.collectAsState()
-    val isAccountRestricted by viewModel.isAccountRestricted.collectAsState()
     var searchQuery by remember { mutableStateOf("") }
     var selectedSection by remember { mutableStateOf<String?>(null) }
     var showLanguageDialog by remember { mutableStateOf(false) }
@@ -209,15 +206,6 @@ fun InstagramSettingsScreen(
                     focusedContainerColor = ZentroSurfaceVariant,
                     unfocusedContainerColor = ZentroSurfaceVariant
                 )
-            )
-        }
-
-        // Sponsored 4K Link Adaptive Banner Integration
-        if (adState.isBannerAdVisible && searchQuery.isEmpty()) {
-            AdMobBannerView(
-                onAdClicked = {
-                    viewModel.showToast("Opening Sponsored 4K Partner Link")
-                }
             )
         }
 
@@ -620,21 +608,7 @@ fun InstagramSettingsScreen(
                             }
                         )
                         HorizontalDivider(color = ZentroDivider)
-                        // 3. VOICE MATCH SECURITY (User requirement: वॉइस ओनर ऑथेंटिकेशन - सिर्फ उसी यूज़र की आवाज़ पर काम करेगा)
-                        SettingToggleRow(
-                            icon = Icons.Default.Fingerprint,
-                            title = "Voice Match Security (वॉइस ओनर बायोमेट्रिक्स)",
-                            checked = settings.voiceMatchSecurityEnabled,
-                            onCheckedChange = { enabled ->
-                                viewModel.updateSettings { it.copy(voiceMatchSecurityEnabled = enabled) }
-                                viewModel.showToast(
-                                    if (enabled) "🛡️ वॉइस मैच सिक्योरिटी ऑन! अब कमांड केवल आपकी आवाज़ से काम करेगी।"
-                                    else "⚠️ वॉइस मैच सिक्योरिटी बंद की गई।"
-                                )
-                            }
-                        )
-                        HorizontalDivider(color = ZentroDivider)
-                        // VOICE BIOMETRIC PROFILE CARD
+                        // Voice match is not available; standard speech recognition does not verify speaker identity.
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -643,55 +617,12 @@ fun InstagramSettingsScreen(
                             color = Color(0xFF140D26),
                             border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFF2A85).copy(alpha = 0.5f))
                         ) {
-                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Default.VerifiedUser,
-                                        contentDescription = null,
-                                        tint = Color(0xFF00E5FF),
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "मालिक की आवाज़ पंजीकृत (Owner Voice Profile Active)",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White
-                                    )
-                                }
-                                Text(
-                                    text = "256-Bit Acoustic Feature Vector • कोई दूसरा व्यक्ति बोलकर रील्स या फोन लॉक नहीं कर सकता।",
-                                    fontSize = 10.sp,
-                                    color = Color(0xFF9EA7C4)
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            viewModel.showToast("🎙️ Voice Profile Calibrated! Owner acoustic model updated.")
-                                        },
-                                        modifier = Modifier.weight(1f).height(32.dp),
-                                        shape = RoundedCornerShape(6.dp),
-                                        contentPadding = PaddingValues(horizontal = 4.dp),
-                                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF00E5FF))
-                                    ) {
-                                        Text("Re-Calibrate Voice", fontSize = 10.sp, color = Color(0xFF00E5FF))
-                                    }
-                                    Button(
-                                        onClick = {
-                                            viewModel.speechManager.processVoiceInput("ऊपर करो", isSimulatedNonOwner = true)
-                                        },
-                                        modifier = Modifier.weight(1f).height(32.dp),
-                                        shape = RoundedCornerShape(6.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF3B1528)),
-                                        contentPadding = PaddingValues(horizontal = 4.dp)
-                                    ) {
-                                        Text("Test Other Person's Voice", fontSize = 9.sp, color = Color(0xFFFF2A85))
-                                    }
-                                }
-                            }
+                            Text(
+                                text = "Voice speaker verification is unavailable. Voice commands use standard speech recognition and do not verify who is speaking.",
+                                modifier = Modifier.padding(10.dp),
+                                fontSize = 11.sp,
+                                color = Color(0xFF9EA7C4)
+                            )
                         }
                         HorizontalDivider(color = ZentroDivider)
                         // REAL VOICE COMMANDS TEST TRAY
@@ -1061,84 +992,16 @@ fun InstagramSettingsScreen(
     if (showAccountStatusDialog) {
         AlertDialog(
             onDismissRequest = { showAccountStatusDialog = false },
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = if (isAccountRestricted) Icons.Default.Warning else Icons.Default.VerifiedUser,
-                        contentDescription = null,
-                        tint = if (isAccountRestricted) Color(0xFFFF5252) else Color(0xFF00E676),
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Account Standing & Security", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                }
-            },
+            title = { Text("Account status", color = Color.White, fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (isAccountRestricted) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = Color(0xFF2A1016),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFF3B30))
-                        ) {
-                            Column(modifier = Modifier.padding(10.dp)) {
-                                Text(
-                                    text = "⚠️ 3-दिवसीय समीक्षा सक्रिय (Action Review Active)",
-                                    color = Color(0xFFFF5252),
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "समय शेष: ${viewModel.getFormattedRestrictionTimer()}",
-                                    color = Color.White,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "AI सुरक्षा प्रणाली द्वारा 3 दिन बाद खाता स्वतः सामान्य स्थिति में बहाल (restore) कर दिया जाएगा।",
-                                    color = Color(0xFFE2E8F0),
-                                    fontSize = 11.sp
-                                )
-                            }
-                        }
-                    } else {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = Color(0xFF0F261B),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF00E676))
-                        ) {
-                            Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("✅", fontSize = 16.sp)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Column {
-                                    Text("खाता पूर्णतः सुरक्षित और सक्रिय है", color = Color(0xFF00E676), fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                    Text("Status: Good Standing • 0 Policy Strikes", color = Color(0xFFCAD4E8), fontSize = 11.sp)
-                                }
-                            }
-                        }
-                    }
-                    Text(
-                        text = "• AI Alexa मॉनिटरिंग: केवल नीति उल्लंघन (गलत गतिविधि) पर ही 3-दिन का प्रतिबंध लागू होता है।\n• 3 दिन बाद AI स्वतः सब कुछ सही कर देता है।\n• 256-bit quantum hardware encryption active",
-                        color = Color(0xFF9EA7C4),
-                        fontSize = 11.5.sp,
-                        lineHeight = 17.sp
-                    )
-                }
+                Text(
+                    "Live moderation and account-restriction status are not connected to a backend.",
+                    color = Color(0xFF9EA7C4)
+                )
             },
             confirmButton = {
-                Row {
-                    if (isAccountRestricted) {
-                        TextButton(onClick = {
-                            viewModel.toggleAccountRestriction()
-                        }) {
-                            Text("प्रतिबंध हटाएं (Restore)", color = Color(0xFF00E676), fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    TextButton(onClick = { showAccountStatusDialog = false }) {
-                        Text("Close", color = MaterialTheme.colorScheme.primary)
-                    }
+                TextButton(onClick = { showAccountStatusDialog = false }) {
+                    Text("Close", color = MaterialTheme.colorScheme.primary)
                 }
             },
             containerColor = Color(0xFF1E1430)

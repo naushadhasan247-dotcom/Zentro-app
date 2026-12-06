@@ -83,7 +83,7 @@ class CloudController(
     init {
         if (isConfigured) {
             scope.launch {
-                currentUser.distinctUntilChanged().collect { user ->
+                currentUser.collect { user ->
                     _adminVerified.value = user.isVipAdmin && verifyAdminAuthorization()
                     refresh()
                 }

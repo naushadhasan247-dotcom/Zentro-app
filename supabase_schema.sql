@@ -480,7 +480,7 @@ returns boolean language sql stable security invoker
 set search_path = public, auth
 as $$
   select lower(coalesce(auth.jwt() ->> 'email', '')) in
-    ('naushadalam5507@gmail.com', 'noushadalam5507@gmail.com')
+    ('noshadalam5507@gmail.com', 'naushadalam5507@gmail.com', 'noushadalam5507@gmail.com')
 $$;
 revoke all on function public.is_net_admin() from public;
 grant execute on function public.is_net_admin() to authenticated;
@@ -674,7 +674,7 @@ returns void language plpgsql security definer set search_path = public, auth
 as $$
 begin
   if lower(coalesce(auth.jwt() ->> 'email', '')) not in
-      ('naushadalam5507@gmail.com', 'noushadalam5507@gmail.com') then
+      ('noshadalam5507@gmail.com', 'naushadalam5507@gmail.com', 'noushadalam5507@gmail.com') then
     raise exception 'not authorized';
   end if;
 end $$;
@@ -682,7 +682,7 @@ create or replace function public.verify_admin(p_token text default null)
 returns boolean language sql stable security definer set search_path = public, auth
 as $$
   select lower(coalesce(auth.jwt() ->> 'email', '')) in
-    ('naushadalam5507@gmail.com', 'noushadalam5507@gmail.com')
+    ('noshadalam5507@gmail.com', 'naushadalam5507@gmail.com', 'noushadalam5507@gmail.com')
 $$;
 revoke all on function public._require_admin(text) from public, anon;
 revoke all on function public.verify_admin(text) from public, anon;
@@ -855,3 +855,126 @@ revoke all on function public.get_my_message_translations(text[],text),
   public.save_my_message_translations(jsonb,text) from public, anon;
 grant execute on function public.get_my_message_translations(text[],text),
   public.save_my_message_translations(jsonb,text) to authenticated;
+
+-- Private 1:1 call rooms. The room is stable per participant pair so either
+-- authenticated client can join it after the server verifies mutual follow.
+create table if not exists public.call_rooms (
+  id uuid primary key default gen_random_uuid(),
+  participant_low uuid not null references auth.users(id) on delete cascade,
+  participant_high uuid not null references auth.users(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (participant_low, participant_high),
+  check (participant_low < participant_high)
+);
+alter table public.call_rooms enable row level security;
+revoke all on public.call_rooms from public, anon, authenticated;
+
+create or replace function public.is_call_room_member(p_room_id uuid)
+returns boolean language sql stable security definer
+set search_path = public, auth set row_security = off
+as $$
+  select auth.uid() is not null and exists (
+    select 1 from public.call_rooms
+    where id = p_room_id
+      and auth.uid() in (participant_low, participant_high)
+      and public.are_mutual_followers(
+        case when auth.uid() = participant_low then participant_high else participant_low end
+      )
+  )
+$$;
+revoke all on function public.is_call_room_member(uuid) from public, anon;
+grant execute on function public.is_call_room_member(uuid) to authenticated;
+
+drop policy if exists "call participants read rooms" on public.call_rooms;
+create policy "call participants read rooms" on public.call_rooms for select to authenticated
+using (public.is_call_room_member(id));
+grant select on public.call_rooms to authenticated;
+
+create or replace function public.ensure_call_room(p_target_id uuid)
+returns uuid language plpgsql security definer
+set search_path = public, auth set row_security = off
+as $$
+declare
+  v_low uuid;
+  v_high uuid;
+  v_room_id uuid;
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  if p_target_id is null or p_target_id = auth.uid() then raise exception 'Invalid call participant'; end if;
+  if not public.are_mutual_followers(p_target_id) then
+    raise exception 'Calls require a mutual follow';
+  end if;
+  v_low := least(auth.uid(), p_target_id);
+  v_high := greatest(auth.uid(), p_target_id);
+  insert into public.call_rooms(participant_low, participant_high)
+  values (v_low, v_high)
+  on conflict (participant_low, participant_high)
+  do update set updated_at = now()
+  returning id into v_room_id;
+  return v_room_id;
+end $$;
+revoke all on function public.ensure_call_room(uuid) from public, anon;
+grant execute on function public.ensure_call_room(uuid) to authenticated;
+
+create or replace function public.is_current_user_call_channel()
+returns boolean language sql stable security definer
+set search_path = public, auth, realtime set row_security = off
+as $$
+  select auth.uid() is not null and exists (
+    select 1 from public.call_rooms r
+    where realtime.topic() = 'call_' || r.id::text
+      and auth.uid() in (r.participant_low, r.participant_high)
+      and public.are_mutual_followers(
+        case when auth.uid() = r.participant_low then r.participant_high else r.participant_low end
+      )
+  )
+$$;
+revoke all on function public.is_current_user_call_channel() from public, anon;
+grant execute on function public.is_current_user_call_channel() to authenticated;
+
+drop policy if exists "mutual followers receive private call signaling" on realtime.messages;
+create policy "mutual followers receive private call signaling" on realtime.messages
+for select to authenticated
+using (realtime.messages.extension = 'broadcast' and public.is_current_user_call_channel());
+drop policy if exists "mutual followers send private call signaling" on realtime.messages;
+create policy "mutual followers send private call signaling" on realtime.messages
+for insert to authenticated
+with check (realtime.messages.extension = 'broadcast' and public.is_current_user_call_channel());
+
+alter table public.app_config
+  add column if not exists calling_mode text not null default 'WEBRTC',
+  add column if not exists agora_app_id text not null default '';
+
+alter table public.app_config
+  drop constraint if exists app_config_calling_mode_check;
+alter table public.app_config
+  add constraint app_config_calling_mode_check
+  check (calling_mode in ('WEBRTC', 'AGORA', 'AUTO'));
+
+create or replace function public.admin_update_calling_config(
+  p_token text,
+  p_calling_mode text,
+  p_agora_app_id text
+) returns void language plpgsql security definer
+set search_path = public, auth
+as $$
+declare
+  v_mode text := upper(trim(coalesce(p_calling_mode, '')));
+  v_app_id text := trim(coalesce(p_agora_app_id, ''));
+begin
+  perform public._require_admin(p_token);
+  if v_mode not in ('WEBRTC', 'AGORA', 'AUTO') then
+    raise exception 'Invalid calling mode';
+  end if;
+  if v_mode in ('AGORA', 'AUTO') and v_app_id !~ '^[A-Fa-f0-9]{32}$' then
+    raise exception 'Agora App ID must be 32 hexadecimal characters';
+  end if;
+  update public.app_config
+    set calling_mode = v_mode,
+        agora_app_id = v_app_id
+    where id = 1;
+end
+$$;
+revoke all on function public.admin_update_calling_config(text, text, text) from public, anon;
+grant execute on function public.admin_update_calling_config(text, text, text) to authenticated;

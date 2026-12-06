@@ -36,13 +36,18 @@ android {
       if (!fromFile.isNullOrEmpty()) return fromFile
       return default
     }
+    fun javaString(value: String): String =
+      if (value.isEmpty()) "new String()"
+      else "\"${value.replace("\\", "\\\\").replace("\"", "\\\"")}\""
 
     val envInsta = env("INSTA")
+    val envFacebookAppId = env("FACEBOOK_APP_ID")
+    val envFacebookClientToken = env("FACEBOOK_CLIENT_TOKEN")
 
-    // AdMob (defaults are Google's public TEST ids, safe for development)
-    val envAdMobAppId = env("ADMOB_APP_ID", "ca-app-pub-3940256099942544~3347511713")
-    val envAdMobRewarded = env("ADMOB_REWARDED_UNIT_ID", "ca-app-pub-3940256099942544/5224354917")
-    val envAdMobInterstitial = env("ADMOB_INTERSTITIAL_UNIT_ID", "ca-app-pub-3940256099942544/1033173712")
+    // Release uses configured IDs only; the debug build type below supplies Google's test IDs.
+    val envAdMobAppId = env("ADMOB_APP_ID")
+    val envAdMobRewarded = env("ADMOB_REWARDED_UNIT_ID")
+    val envAdMobInterstitial = env("ADMOB_INTERSTITIAL_UNIT_ID")
     // Cloudinary (unsigned upload preset: no secret inside the APK)
     val envCloudinaryName = env("CLOUDINARY_CLOUD_NAME")
     val envCloudinaryPreset = env("CLOUDINARY_UPLOAD_PRESET")
@@ -50,36 +55,37 @@ android {
     val envStartIoAppId = env("STARTIO_APP_ID")
     // Unity Ads
     val envUnityGameId = env("UNITY_GAME_ID")
-    val envUnityRewarded = env("UNITY_REWARDED_PLACEMENT", "Rewarded_Android")
-    val envUnityInterstitial = env("UNITY_INTERSTITIAL_PLACEMENT", "Interstitial_Android")
+    val envUnityRewarded = env("UNITY_REWARDED_PLACEMENT")
+    val envUnityInterstitial = env("UNITY_INTERSTITIAL_PLACEMENT")
 
     // Version code used by the Force Update check. GitHub Actions passes the run number; local builds use 1.
     versionCode = env("APP_VERSION_CODE", "1").toIntOrNull() ?: 1
     versionName = env("APP_VERSION_NAME", "1.0.$versionCode")
 
-    // Supabase / Cloudflare R2 / TURN / OneSignal. AppConfig.kt (single file) falls back to these when its own constants are empty.
+    // Supabase / Cloudflare R2 / OneSignal. AppConfig.kt (single file) falls back to these when its own constants are empty.
     listOf(
       "SUPABASE_URL", "SUPABASE_ANON_KEY", "ONESIGNAL_APP_ID",
       "R2_ACCOUNT_ID", "R2_BUCKET", "R2_PUBLIC_BASE_URL", "R2_UPLOAD_ENDPOINT",
-      "TURN_URL", "TURN_USERNAME", "TURN_CREDENTIAL"
-    ).forEach { name -> buildConfigField("String", name, "\"${env(name)}\"") }
+    ).forEach { name -> buildConfigField("String", name, javaString(env(name))) }
+    buildConfigField("String", "FACEBOOK_APP_ID", javaString(envFacebookAppId))
+    buildConfigField("String", "FACEBOOK_CLIENT_TOKEN", javaString(envFacebookClientToken))
 
     buildConfigField("boolean", "ADS_TEST_MODE", (env("ADS_TEST_MODE", "false").lowercase() == "true").toString())
-    buildConfigField("String", "INSTA", "\"$envInsta\"")
-    buildConfigField("String", "ADMOB_APP_ID", "\"$envAdMobAppId\"")
-    buildConfigField("String", "ADMOB_REWARDED_UNIT_ID", "\"$envAdMobRewarded\"")
-    buildConfigField("String", "ADMOB_INTERSTITIAL_UNIT_ID", "\"$envAdMobInterstitial\"")
-    buildConfigField("String", "CLOUDINARY_CLOUD_NAME", "\"$envCloudinaryName\"")
-    buildConfigField("String", "CLOUDINARY_UPLOAD_PRESET", "\"$envCloudinaryPreset\"")
-    buildConfigField("String", "STARTIO_APP_ID", "\"$envStartIoAppId\"")
-    buildConfigField("String", "UNITY_GAME_ID", "\"$envUnityGameId\"")
-    buildConfigField("String", "UNITY_REWARDED_PLACEMENT", "\"$envUnityRewarded\"")
-    buildConfigField("String", "UNITY_INTERSTITIAL_PLACEMENT", "\"$envUnityInterstitial\"")
+    buildConfigField("String", "INSTA", javaString(envInsta))
+    buildConfigField("String", "ADMOB_APP_ID", javaString(envAdMobAppId))
+    buildConfigField("String", "ADMOB_REWARDED_UNIT_ID", javaString(envAdMobRewarded))
+    buildConfigField("String", "ADMOB_INTERSTITIAL_UNIT_ID", javaString(envAdMobInterstitial))
+    buildConfigField("String", "CLOUDINARY_CLOUD_NAME", javaString(envCloudinaryName))
+    buildConfigField("String", "CLOUDINARY_UPLOAD_PRESET", javaString(envCloudinaryPreset))
+    buildConfigField("String", "STARTIO_APP_ID", javaString(envStartIoAppId))
+    buildConfigField("String", "UNITY_GAME_ID", javaString(envUnityGameId))
+    buildConfigField("String", "UNITY_REWARDED_PLACEMENT", javaString(envUnityRewarded))
+    buildConfigField("String", "UNITY_INTERSTITIAL_PLACEMENT", javaString(envUnityInterstitial))
 
     resValue("string", "admob_app_id", envAdMobAppId)
     resValue("string", "admob_rewarded_unit_id", envAdMobRewarded)
     // Start.io needs a non-empty value in the manifest; the SDK is only initialised when the real id is set.
-    resValue("string", "startio_app_id", envStartIoAppId.ifEmpty { "000000000" })
+    resValue("string", "startio_app_id", envStartIoAppId)
   }
 
   signingConfigs {
@@ -87,13 +93,21 @@ android {
       val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
       storeFile = file(keystorePath)
       storePassword = System.getenv("STORE_PASSWORD")
-      keyAlias = "upload"
+      keyAlias = System.getenv("KEY_ALIAS") ?: "upload"
       keyPassword = System.getenv("KEY_PASSWORD")
     }
   }
 
   buildTypes {
+    getByName("debug") {
+      buildConfigField("boolean", "ADS_TEST_MODE", "true")
+      buildConfigField("String", "ADMOB_APP_ID", "\"ca-app-pub-3940256099942544~3347511713\"")
+      buildConfigField("String", "ADMOB_REWARDED_UNIT_ID", "\"ca-app-pub-3940256099942544/5224354917\"")
+      buildConfigField("String", "ADMOB_INTERSTITIAL_UNIT_ID", "\"ca-app-pub-3940256099942544/1033173712\"")
+      resValue("string", "admob_app_id", "ca-app-pub-3940256099942544~3347511713")
+    }
     release {
+      buildConfigField("boolean", "ADS_TEST_MODE", "false")
       isCrunchPngs = false
       isMinifyEnabled = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -122,6 +136,15 @@ secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+  listOf(
+    "SUPABASE_URL", "SUPABASE_ANON_KEY", "ONESIGNAL_APP_ID",
+    "R2_ACCOUNT_ID", "R2_BUCKET", "R2_PUBLIC_BASE_URL", "R2_UPLOAD_ENDPOINT",
+    "FACEBOOK_APP_ID", "FACEBOOK_CLIENT_TOKEN",
+    "INSTA", "ADS_TEST_MODE", "ADMOB_APP_ID", "ADMOB_REWARDED_UNIT_ID",
+    "ADMOB_INTERSTITIAL_UNIT_ID", "CLOUDINARY_CLOUD_NAME", "CLOUDINARY_UPLOAD_PRESET",
+    "STARTIO_APP_ID", "UNITY_GAME_ID", "UNITY_REWARDED_PLACEMENT",
+    "UNITY_INTERSTITIAL_PLACEMENT"
+  ).forEach { ignoreList.add(it) }
 }
 
 dependencies {
@@ -158,6 +181,7 @@ dependencies {
 
   // Native WebRTC plus the existing ad networks
   implementation("io.getstream:stream-webrtc-android:1.3.10")
+  implementation("io.agora.rtc:full-sdk:4.6.4")
   implementation("com.google.android.gms:play-services-ads:25.4.0")
   implementation("com.startapp:inapp-sdk:5.4.0")
   implementation("com.unity3d.ads:unity-ads:4.19.0")

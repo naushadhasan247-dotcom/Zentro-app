@@ -51,7 +51,6 @@ fun ChatListScreen(
     if (isCamouflageActive) {
         CamouflageCalculatorScreen(
             onPinCorrect = { viewModel.unlockChatWithPin("1234") },
-            onVoiceUnlockTriggered = { viewModel.unlockChatWithVoice() },
             onEmergencyExit = onBack
         )
         return

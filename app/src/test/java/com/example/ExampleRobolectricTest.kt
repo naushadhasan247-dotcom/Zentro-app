@@ -22,12 +22,18 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `verify VIP Admin Profile Logic for MD Naushad Alam`() {
-    val vipUser = User.createProfile("noushadalam5507@gmail.com")
-    assertEquals(User.VIP_NAME, vipUser.fullName)
+  fun `verified admin profile keeps verified status without fabricated metrics`() {
+    val vipUser = User.createProfile(
+      email = "noushadalam5507@gmail.com",
+      customName = "MD Naushad Alam",
+      verified = true
+    )
+    assertEquals("MD Naushad Alam", vipUser.fullName)
     assertEquals("noushadalam5507", vipUser.username)
     assertTrue("VIP user must have verified badge", vipUser.isVerified)
-    assertEquals("100M", vipUser.followersDisplay)
+    assertEquals("0", vipUser.followersDisplay)
+    assertEquals("0", vipUser.followingDisplay)
+    assertEquals("0", vipUser.postsDisplay)
     assertTrue("isVipAdmin flag must be true", vipUser.isVipAdmin)
   }
 
@@ -51,20 +57,6 @@ class ExampleRobolectricTest {
     val samurai = templates.find { it.id == "tpl_cyber_samurai" }
     org.junit.Assert.assertNotNull(samurai)
     assertEquals("Cyber Katana Legend", samurai?.characterRole)
-  }
-
-  @Test
-  fun `rewarded ad gives no coins when no ad can be shown`() {
-    val app = ApplicationProvider.getApplicationContext<android.app.Application>()
-    val adsManager = com.example.service.AdMobManager(app)
-    var rewarded = 0
-    var message: String? = null
-    adsManager.onMessage = { message = it }
-    // No Activity attached -> nothing can be shown -> no free coins
-    adsManager.showRewardedVideoAd { coins -> rewarded = coins }
-    assertEquals(0, rewarded)
-    assertEquals(0, adsManager.adState.value.rewardedCoins)
-    assertTrue(message != null)
   }
 
   @Test

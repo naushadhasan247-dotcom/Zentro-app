@@ -21,108 +21,9 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Prepare Clean Environment & App Icon
-        env:
-          RAW_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          RAW_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
-          RAW_CLOUDINARY_CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
-          RAW_CLOUDINARY_UPLOAD_PRESET: ${{ secrets.CLOUDINARY_UPLOAD_PRESET }}
-          RAW_TURN_URL: ${{ secrets.TURN_URL }}
-          RAW_TURN_USERNAME: ${{ secrets.TURN_USERNAME }}
-          RAW_TURN_CREDENTIAL: ${{ secrets.TURN_CREDENTIAL }}
-          RAW_ADMOB_APP_ID: ${{ secrets.ADMOB_APP_ID }}
-          RAW_ADMOB_REWARDED_UNIT_ID: ${{ secrets.ADMOB_REWARDED_UNIT_ID }}
-          RAW_ADMOB_INTERSTITIAL_UNIT_ID: ${{ secrets.ADMOB_INTERSTITIAL_UNIT_ID }}
-          RAW_STARTIO_APP_ID: ${{ secrets.STARTIO_APP_ID }}
-          RAW_UNITY_GAME_ID: ${{ secrets.UNITY_GAME_ID }}
-          RAW_UNITY_REWARDED_PLACEMENT: ${{ secrets.UNITY_REWARDED_PLACEMENT }}
-          RAW_UNITY_INTERSTITIAL_PLACEMENT: ${{ secrets.UNITY_INTERSTITIAL_PLACEMENT }}
-          RAW_FACEBOOK_APP_ID: ${{ secrets.FACEBOOK_APP_ID }}
-          RAW_FACEBOOK_CLIENT_TOKEN: ${{ secrets.FACEBOOK_CLIENT_TOKEN }}
-          RAW_GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          RAW_OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          RAW_TRUECALLER_CLIENT_ID: ${{ secrets.TRUECALLER_CLIENT_ID }}
-          RAW_ONESIGNAL_APP_ID: ${{ secrets.ONESIGNAL_APP_ID }}
-          RAW_R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
-          RAW_R2_BUCKET: ${{ secrets.R2_BUCKET }}
-          RAW_R2_PUBLIC_BASE_URL: ${{ secrets.R2_PUBLIC_BASE_URL }}
-          RAW_R2_UPLOAD_ENDPOINT: ${{ secrets.R2_UPLOAD_ENDPOINT }}
-          RAW_AGORA_APP_ID: ${{ secrets.AGORA_APP_ID }}
-          RAW_AGORA_TOKEN: ${{ secrets.AGORA_TOKEN }}
+      - name: Prepare App Icon
         run: |
           sudo apt-get update && sudo apt-get install -y imagemagick
-          python3 - << 'PY'
-          import os, re
-          def c(k, d):
-              v = (os.environ.get("RAW_" + k) or d)
-              return v.replace("\r", "").replace("\n", "").replace('"', "").replace("\\", "").strip()
-
-          vals = {
-              "SUPABASE_URL": c("SUPABASE_URL", "https://supabase.co"),
-              "SUPABASE_ANON_KEY": c("SUPABASE_ANON_KEY", "sb_publishable_IyHGcfHK8u-YLJxnHvuOTQ_BR2l5nUh"),
-              "CLOUDINARY_CLOUD_NAME": c("CLOUDINARY_CLOUD_NAME", "rh5ui51a"),
-              "CLOUDINARY_UPLOAD_PRESET": c("CLOUDINARY_UPLOAD_PRESET", "x_flox"),
-              "TURN_URL": c("TURN_URL", "turn:https://expressturn.com"),
-              "TURN_USERNAME": c("TURN_USERNAME", "000000002111903456"),
-              "TURN_CREDENTIAL": c("TURN_CREDENTIAL", "UOXLa+LdMr8AP0kY4F6gkX26JMQ="),
-              "ADMOB_APP_ID": c("ADMOB_APP_ID", "ca-app-pub-9658260608635009~8417798607"),
-              "ADMOB_REWARDED_UNIT_ID": c("ADMOB_REWARDED_UNIT_ID", "ca-app-pub-9658260608635009/2583529714"),
-              "ADMOB_INTERSTITIAL_UNIT_ID": c("ADMOB_INTERSTITIAL_UNIT_ID", "ca-app-pub-9658260608635009/2583529714"),
-              "STARTIO_APP_ID": c("STARTIO_APP_ID", "211656101"),
-              "UNITY_GAME_ID": c("UNITY_GAME_ID", "800484688"),
-              "UNITY_REWARDED_PLACEMENT": c("UNITY_REWARDED_PLACEMENT", "Rewarded_Android"),
-              "UNITY_INTERSTITIAL_PLACEMENT": c("UNITY_INTERSTITIAL_PLACEMENT", "Interstitial_Android"),
-              "FACEBOOK_APP_ID": c("FACEBOOK_APP_ID", "1618963766275195"),
-              "FACEBOOK_CLIENT_TOKEN": c("FACEBOOK_CLIENT_TOKEN", "none"),
-              "GEMINI_API_KEY": c("GEMINI_API_KEY", "none"),
-              "OPENROUTER_API_KEY": c("OPENROUTER_API_KEY", "none"),
-              "TRUECALLER_CLIENT_ID": c("TRUECALLER_CLIENT_ID", "none"),
-              "ONESIGNAL_APP_ID": c("ONESIGNAL_APP_ID", "none"),
-              "R2_ACCOUNT_ID": c("R2_ACCOUNT_ID", "none"),
-              "R2_BUCKET": c("R2_BUCKET", "none"),
-              "R2_PUBLIC_BASE_URL": c("R2_PUBLIC_BASE_URL", "none"),
-              "R2_UPLOAD_ENDPOINT": c("R2_UPLOAD_ENDPOINT", "none"),
-              "AGORA_APP_ID": c("AGORA_APP_ID", "none"),
-              "AGORA_TOKEN": c("AGORA_TOKEN", "none"),
-              "INSTA": "none",
-          }
-
-          extra_keys = []
-          if os.path.exists(".env.example"):
-              for line in open(".env.example"):
-                  line = line.strip()
-                  if not line or line.startswith("#") or "=" not in line:
-                      continue
-                  k = line.split("=", 1)[0].strip()
-                  if re.fullmatch(r"[A-Z0-9_]+", k) and k not in vals and "TEST_MODE" not in k:
-                      extra_keys.append(k)
-
-          with open(os.environ["GITHUB_ENV"], "a") as env_f:
-              for k, v in vals.items():
-                  env_f.write(f"{k}={v}\n")
-
-          with open(".env", "w") as ef:
-              for k, v in vals.items():
-                  ef.write(f"{k}={v}\n")
-              for k in extra_keys:
-                  ef.write(f"{k}=none\n")
-
-          def kq(v):
-              return v.replace("$", "\\$")
-
-          fields = [f'buildConfigField("String", "{k}", "\\"{kq(v)}\\"")' for k, v in vals.items()]
-          pairs = ",\n".join(f'            "{k}" to "{kq(v)}"' for k, v in vals.items())
-          block = ["", "// CI override: final BuildConfig values", "android {", "    defaultConfig {"]
-          block += ["        " + x for x in fields] + ["    }", "    buildTypes {", '        getByName("release") {']
-          block += ["            " + x for x in fields] + ["        }", '        getByName("debug") {']
-          block += ["            " + x for x in fields] + ["        }", "    }", "}", ""]
-          block += ["androidComponents {", "    onVariants { variant ->", "        mapOf(", pairs, "        ).forEach { (k, v) ->"]
-          block += ['            variant.buildConfigFields?.put(k, com.android.build.api.variant.BuildConfigField("String", "\\"" + v + "\\"", "CI"))']
-          block += ["        }", "    }", "}", ""]
-          with open("app/build.gradle.kts", "a") as f:
-              f.write("\n".join(block))
-          PY
-
           for dir in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
             mkdir -p app/src/main/res/$dir
             convert app_icon.png -resize 192x192 app/src/main/res/$dir/ic_launcher.png
@@ -130,83 +31,44 @@ jobs:
           done
           rm -rf app/src/main/res/mipmap-anydpi-v26
           find app/src/main/res -name "strings.xml" -exec sed -i 's/<string name="app_name">.*<\/string>/<string name="app_name">Nestroflox<\/string>/g' {} +
-          sed -i 's/.*unsendChatMessage.*/\/\/ unsendChatMessage disabled/g' app/src/main/java/com/example/ui/screens/chat/ChatConversationScreen.kt
-          sed -i '1i @file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)' app/src/main/java/com/example/ui/screens/chat/ChatConversationScreen.kt
-          cat << 'EOF' > app/src/main/java/com/example/service/AgoraRtcManager.kt
-          package com.example.service
-          import android.content.Context
-          import kotlinx.coroutines.flow.MutableStateFlow
-          data class LegacyCallState(
-              val isInCall: Boolean = false,
-              val isVideo: Boolean = false,
-              val channelName: String = "",
-              val peerName: String = "",
-              val peerHandle: String = "",
-              val remoteName: String = "",
-              val remoteId: String = "",
-              val remoteUid: Int = 0
-          )
-          class AgoraRtcManager(val context: Context? = null, var selfIdProvider: (() -> String)? = null) {
-              constructor(context: Context?, scope: Any?) : this(context, null)
-              val callState = MutableStateFlow(LegacyCallState())
-              val isInCall = MutableStateFlow(false)
-              val isJoined = MutableStateFlow(false)
-              val remoteUsers = MutableStateFlow<List<Int>>(emptyList())
-              val isMuted = MutableStateFlow(false)
-              val isVideoEnabled = MutableStateFlow(true)
-              val isSpeakerOn = MutableStateFlow(true)
-              val isFrontCamera = MutableStateFlow(true)
-              val packetLossPercent = MutableStateFlow(0)
-              fun initialize(appId: String = "") {}
-              fun startCall(
-                  channelName: String = "",
-                  isVideo: Boolean = true,
-                  peerName: String = "",
-                  peerHandle: String = "",
-                  remoteName: String = "",
-                  remoteId: String = "",
-                  token: String? = null
-              ) {}
-              fun endCall() {}
-              fun joinChannel(channelName: String = "", token: String? = null, uid: Int = 0, isVideo: Boolean = true) {}
-              fun leaveChannel() {}
-              fun toggleMute() {}
-              fun toggleVideo() {}
-              fun toggleSpeaker() {}
-              fun switchCamera() {}
-              fun destroy() {}
-          }
-          EOF
-          cat << 'EOF' > app/src/main/java/com/example/ui/screens/call/Agora4KCallScreen.kt
-          package com.example.ui.screens.call
-          import androidx.compose.runtime.Composable
-          @Composable
-          fun Agora4KCallScreen(
-              viewModel: Any? = null,
-              agoraManager: Any? = null,
-              onBack: () -> Unit = {},
-              onEndCall: () -> Unit = {}
-          ) { onBack() }
-          EOF
 
-      - name: Debug - what sets BuildConfig
+      - name: Prepare release signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          echo "--- .env.example keys ---"
-          sed 's/=.*/=<hidden>/' .env.example | head -50 || true
-          echo "--- gradle: secrets / onVariants ---"
-          grep -n "secrets\|onVariants\|androidComponents\|buildConfigFields" app/build.gradle.kts | head -30
-          echo "--- .env keys ---"
-          sed 's/=.*/=<hidden>/' .env | head -50
-
-      - name: Generate Release Keystore
-        run: |
-          keytool -genkeypair -v -keystore my-upload-key.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000 -storepass nestroflox123 -keypass nestroflox123 -dname "CN=Nestroflox, OU=App, O=ArshFaris, L=Sariya, S=JH, C=IN"
+          test -n "$ANDROID_KEYSTORE_BASE64" || { echo "::error::Missing ANDROID_KEYSTORE_BASE64 secret"; exit 1; }
+          test -n "$ANDROID_KEYSTORE_PASSWORD" || { echo "::error::Missing ANDROID_KEYSTORE_PASSWORD secret"; exit 1; }
+          test -n "$ANDROID_KEY_ALIAS" || { echo "::error::Missing ANDROID_KEY_ALIAS secret"; exit 1; }
+          test -n "$ANDROID_KEY_PASSWORD" || { echo "::error::Missing ANDROID_KEY_PASSWORD secret"; exit 1; }
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > my-upload-key.jks
 
       - name: Build Signed Release APK & Play Store AAB
         env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          CLOUDINARY_CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
+          CLOUDINARY_UPLOAD_PRESET: ${{ secrets.CLOUDINARY_UPLOAD_PRESET }}
+          ADMOB_APP_ID: ${{ secrets.ADMOB_APP_ID }}
+          ADMOB_REWARDED_UNIT_ID: ${{ secrets.ADMOB_REWARDED_UNIT_ID }}
+          ADMOB_INTERSTITIAL_UNIT_ID: ${{ secrets.ADMOB_INTERSTITIAL_UNIT_ID }}
+          STARTIO_APP_ID: ${{ secrets.STARTIO_APP_ID }}
+          UNITY_GAME_ID: ${{ secrets.UNITY_GAME_ID }}
+          UNITY_REWARDED_PLACEMENT: ${{ secrets.UNITY_REWARDED_PLACEMENT }}
+          UNITY_INTERSTITIAL_PLACEMENT: ${{ secrets.UNITY_INTERSTITIAL_PLACEMENT }}
+          FACEBOOK_APP_ID: ${{ secrets.FACEBOOK_APP_ID }}
+          FACEBOOK_CLIENT_TOKEN: ${{ secrets.FACEBOOK_CLIENT_TOKEN }}
+          ONESIGNAL_APP_ID: ${{ secrets.ONESIGNAL_APP_ID }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_PUBLIC_BASE_URL: ${{ secrets.R2_PUBLIC_BASE_URL }}
+          R2_UPLOAD_ENDPOINT: ${{ secrets.R2_UPLOAD_ENDPOINT }}
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
-          STORE_PASSWORD: nestroflox123
-          KEY_PASSWORD: nestroflox123
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           VERSION_CODE: ${{ github.run_number }}
           APP_VERSION_CODE: ${{ github.run_number }}
         run: |

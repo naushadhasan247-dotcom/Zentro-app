@@ -44,6 +44,9 @@ fun ProfileScreen(
     onOpenStoryCamera: () -> Unit
 ) {
     val currentUser by viewModel.currentUser.collectAsState()
+    var blueTickAdProgress by remember(currentUser.id) {
+        mutableIntStateOf(viewModel.adManager.blueTickAdProgress(currentUser.id))
+    }
     val myFollowers by viewModel.myFollowers.collectAsState()
     val myFollowing by viewModel.myFollowing.collectAsState()
     val followingIds by viewModel.followingIds.collectAsState()
@@ -725,7 +728,7 @@ fun ProfileScreen(
                             text = if (currentUser.isVerified) {
                                 "यह verification status Supabase से मिला है।"
                             } else {
-                                "Verification requests अभी backend में configure नहीं हैं।"
+                                "Verification requests अभी backend में configure नहीं हैं। Ad views केवल इस device पर progress गिनते हैं; वे verification नहीं देते।"
                             },
                             fontSize = 10.sp,
                             color = Color(0xFF9EA7C4),
@@ -735,8 +738,10 @@ fun ProfileScreen(
                         Spacer(modifier = Modifier.height(10.dp))
 
                         Button(
-                            onClick = {},
-                            enabled = false,
+                            onClick = {
+                                viewModel.watchBlueTickProgressAd { blueTickAdProgress = it }
+                            },
+                            enabled = !currentUser.isVerified,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(40.dp)
@@ -765,7 +770,7 @@ fun ProfileScreen(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = if (currentUser.isVerified) "Verified by Zentro" else "Verification unavailable",
+                                        text = if (currentUser.isVerified) "Verified by Zentro" else "Watch completed ad • progress $blueTickAdProgress",
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = Color.White
@@ -933,7 +938,7 @@ fun ProfileScreen(
                 }
             }
 
-            // NOVA BOOSTER HUB (Screenshot 2: कमाई & ग्रोथ MONETIZED)
+            // External follower and game-like services are not connected.
             item {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -956,7 +961,7 @@ fun ProfileScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "Nova Booster हब (कमाई & ग्रोथ)",
+                                    text = "Growth services",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
@@ -968,7 +973,7 @@ fun ProfileScreen(
                                 color = Color(0xFF382B14)
                             ) {
                                 Text(
-                                    text = "MONETIZED",
+                                    text = "UNAVAILABLE",
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color(0xFFFFD700),
@@ -980,7 +985,7 @@ fun ProfileScreen(
                         Spacer(modifier = Modifier.height(6.dp))
 
                         Text(
-                            text = "1 रिवॉर्डेड वीडियो = +10 फॉलोअर्स या +15 Free Fire लाइक्स",
+                            text = "Follower boosts and Free Fire likes are not connected. No ad or reward is offered.",
                             fontSize = 10.sp,
                             color = Color(0xFF9EA7C4)
                         )
@@ -992,25 +997,27 @@ fun ProfileScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Button(
-                                onClick = { viewModel.boostFollowers() },
+                                onClick = { },
+                                enabled = false,
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(36.dp),
                                 shape = RoundedCornerShape(18.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7C4DFF))
                             ) {
-                                Text("+10 Faction", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                Text("Unavailable", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
                             }
 
                             Button(
-                                onClick = { viewModel.boostFreeFireLikes() },
+                                onClick = { },
+                                enabled = false,
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(36.dp),
                                 shape = RoundedCornerShape(18.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB35900))
                             ) {
-                                Text("🎮 +15 FF लाइक्स", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                Text("Unavailable", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
                             }
                         }
                     }
@@ -1182,9 +1189,9 @@ fun ProfileScreen(
 
                         Spacer(modifier = Modifier.height(12.dp))
 
-                        // 2. ULTRA-PREMIUM GLASSMORPHIC BUTTON: Watch Ad for +15 Flashes & Free Fire UID Likes
                         Button(
-                            onClick = { viewModel.watchAdForFreeFireUidBoost(gamingUid) },
+                            onClick = { },
+                            enabled = false,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
@@ -1226,7 +1233,7 @@ fun ProfileScreen(
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = "Watch Ad for +15 Flashes & FF Likes",
+                                        text = "Free Fire likes service unavailable",
                                         fontSize = 12.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = Color.White
@@ -1474,7 +1481,7 @@ fun ProfileScreen(
                                     color = Color.White
                                 )
                                 Text(
-                                    text = "Claim free bonus coins every 24 hours",
+                                    text = "Rewards service is not connected.",
                                     fontSize = 10.sp,
                                     color = Color(0xFF9EA7C4)
                                 )
@@ -1482,16 +1489,14 @@ fun ProfileScreen(
                         }
 
                         Button(
-                            onClick = {
-                                viewModel.boostFollowers()
-                                viewModel.showToast("🎁 लकी स्पिन जीता: +100 Coins & Free Fire Likes!")
-                            },
+                            onClick = { },
+                            enabled = false,
                             modifier = Modifier.height(32.dp),
                             shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8A2BE2)),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
                         ) {
-                            Text("Spin Now", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                            Text("Unavailable", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
                         }
                     }
                 }

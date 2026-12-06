@@ -167,7 +167,7 @@ class AlexaAiManager {
             }
             systemNav == "CMD_CALL_VIP" -> {
                 onNavigate?.invoke("call")
-                "Initiating 4K UHD Agora RTC video call with MD Naushad Alam..."
+                "Checking mutual-follow access before starting the configured call engine..."
             }
 
             // 2. FALLBACK RESPONSE

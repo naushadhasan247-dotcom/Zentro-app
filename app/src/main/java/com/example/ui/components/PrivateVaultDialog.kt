@@ -120,9 +120,7 @@ fun PrivateVaultDialog(
                     VaultUnlockView(
                         vaultState = vaultState,
                         onUnlockPin = { pin -> viewModel.unlockPrivateVault(pin) },
-                        onUnlockPattern = { viewModel.unlockPrivateVault() },
-                        onUnlockFace = { viewModel.unlockPrivateVault() },
-                        onUnlockFingerprint = { viewModel.unlockPrivateVault() },
+                        onUnlockPattern = { pattern -> viewModel.unlockPrivateVaultPattern(pattern) },
                         onChangeLockMode = { type -> viewModel.setPrivateVaultLockType(type) }
                     )
                 } else {
@@ -215,9 +213,7 @@ fun PrivateVaultDialog(
 private fun VaultUnlockView(
     vaultState: PrivateVaultState,
     onUnlockPin: (String) -> Boolean,
-    onUnlockPattern: () -> Unit,
-    onUnlockFace: () -> Unit,
-    onUnlockFingerprint: () -> Unit,
+    onUnlockPattern: (List<Int>) -> Unit,
     onChangeLockMode: (LockType) -> Unit
 ) {
     var enteredPin by remember { mutableStateOf("") }
@@ -237,7 +233,7 @@ private fun VaultUnlockView(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "चैट से स्वतः सेव हुए निजी फोटो/वीडियो देखने के लिए अपना ${vaultState.lockType.label} लगाएं।",
+                text = "Enter the vault PIN or pattern to continue. Biometric unlock is unavailable.",
                 fontSize = 12.sp,
                 color = Color(0xFFB0B9D1),
                 textAlign = TextAlign.Center
@@ -250,7 +246,7 @@ private fun VaultUnlockView(
                     .padding(vertical = 12.dp),
                 horizontalArrangement = Arrangement.Center
             ) {
-                LockType.values().forEach { type ->
+                listOf(LockType.PIN, LockType.PATTERN).forEach { type ->
                     val isSel = type == vaultState.lockType
                     Surface(
                         modifier = Modifier
@@ -288,7 +284,7 @@ private fun VaultUnlockView(
                         }
                     }
                     if (pinError) {
-                        Text("गलत पिन! डिफ़ॉल्ट: 1234", color = Color(0xFFFF5252), fontSize = 11.5.sp, modifier = Modifier.padding(top = 4.dp))
+                        Text("गलत PIN. वॉल्ट लॉक है।", color = Color(0xFFFF5252), fontSize = 11.5.sp, modifier = Modifier.padding(top = 4.dp))
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))
@@ -342,11 +338,11 @@ private fun VaultUnlockView(
             }
 
             LockType.FACE -> {
-                BiometricFaceScanView(onScanSuccess = onUnlockFace)
+                BiometricUnavailableView("Face")
             }
 
             LockType.FINGERPRINT -> {
-                BiometricFingerprintScanView(onScanSuccess = onUnlockFingerprint)
+                BiometricUnavailableView("Fingerprint")
             }
         }
 
@@ -355,9 +351,11 @@ private fun VaultUnlockView(
 }
 
 @Composable
-fun InteractivePatternView(onPatternComplete: () -> Unit) {
+fun InteractivePatternView(
+    onPatternComplete: (List<Int>) -> Unit,
+    actionLabel: String = "Unlock with pattern"
+) {
     var connectedPoints by remember { mutableStateOf<List<Int>>(emptyList()) }
-    var patternSuccess by remember { mutableStateOf(false) }
 
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text("पैटर्न बनाएं (Connect at least 4 dots)", fontSize = 12.sp, color = ZentroCyan)
@@ -380,8 +378,7 @@ fun InteractivePatternView(onPatternComplete: () -> Unit) {
                                     if (!connectedPoints.contains(index)) {
                                         connectedPoints = connectedPoints + index
                                         if (connectedPoints.size >= 4) {
-                                            patternSuccess = true
-                                            onPatternComplete()
+                                            onPatternComplete(connectedPoints)
                                         }
                                     }
                                 },
@@ -405,111 +402,24 @@ fun InteractivePatternView(onPatternComplete: () -> Unit) {
                 Text("Reset Pattern", color = Color(0xFFFF5252), fontSize = 12.sp)
             }
             Button(
-                onClick = onPatternComplete,
+                onClick = { onPatternComplete(connectedPoints) },
+                enabled = connectedPoints.size >= 4,
                 colors = ButtonDefaults.buttonColors(containerColor = ZentroPurple),
                 shape = RoundedCornerShape(8.dp)
             ) {
-                Text("Unlock (Pattern Test)", fontSize = 12.sp, color = Color.White)
+                Text(actionLabel, fontSize = 12.sp, color = Color.White)
             }
         }
     }
 }
 
 @Composable
-fun BiometricFaceScanView(onScanSuccess: () -> Unit) {
-    var isScanning by remember { mutableStateOf(false) }
-
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(
-            modifier = Modifier
-                .size(110.dp)
-                .clip(CircleShape)
-                .background(Color(0xFF1E1738))
-                .border(2.dp, Brush.sweepGradient(listOf(ZentroCyan, ZentroPurple, ZentroGold, ZentroCyan)), CircleShape)
-                .clickable {
-                    isScanning = true
-                },
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Default.Face,
-                contentDescription = "Face ID",
-                tint = ZentroCyan,
-                modifier = Modifier.size(60.dp)
-            )
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-        Text(
-            text = if (isScanning) "✨ Face Scanning Active... Recognised!" else "टैप करें और कैमरा के सामने देखें (Face ID)",
-            fontSize = 12.5.sp,
-            color = if (isScanning) Color(0xFF00E676) else Color.White,
-            fontWeight = FontWeight.Bold
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
-        Button(
-            onClick = {
-                isScanning = true
-                onScanSuccess()
-            },
-            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00B0FF)),
-            shape = RoundedCornerShape(12.dp)
-        ) {
-            Icon(Icons.Default.Face, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("फेस लॉक से तुरंत अनलॉक करें", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-        }
-    }
-}
-
-@Composable
-fun BiometricFingerprintScanView(onScanSuccess: () -> Unit) {
-    var isScanning by remember { mutableStateOf(false) }
-
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(
-            modifier = Modifier
-                .size(110.dp)
-                .clip(CircleShape)
-                .background(Color(0xFF1E1738))
-                .border(2.dp, Brush.sweepGradient(listOf(ZentroGreen, ZentroCyan, ZentroGreen)), CircleShape)
-                .clickable {
-                    isScanning = true
-                    onScanSuccess()
-                },
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Default.Fingerprint,
-                contentDescription = "Fingerprint Sensor",
-                tint = if (isScanning) Color(0xFF00E676) else ZentroCyan,
-                modifier = Modifier.size(64.dp)
-            )
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-        Text(
-            text = if (isScanning) "✅ फिंगरप्रिंट प्रमाणित!" else "सेंसर पर उंगली रखें (Fingerprint Scan)",
-            fontSize = 12.5.sp,
-            color = if (isScanning) Color(0xFF00E676) else Color.White,
-            fontWeight = FontWeight.Bold
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
-        Button(
-            onClick = {
-                isScanning = true
-                onScanSuccess()
-            },
-            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00C853)),
-            shape = RoundedCornerShape(12.dp)
-        ) {
-            Icon(Icons.Default.Fingerprint, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("फिंगरप्रिंट से अनलॉक करें", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-        }
-    }
+fun BiometricUnavailableView(method: String) {
+    Text(
+        text = "$method authentication is not configured. Use PIN or pattern.",
+        color = Color.White,
+        fontSize = 12.sp
+    )
 }
 
 @Composable
@@ -525,13 +435,13 @@ private fun VaultContentView(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "सुरक्षित मीडिया (${items.size} फाइल्स)",
+                text = "In-memory media (${items.size} files)",
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 color = ZentroCyan
             )
             Text(
-                text = "चैट से स्वतः सेव्ड",
+                text = "Not persisted",
                 fontSize = 11.sp,
                 color = Color(0xFF00E676)
             )
@@ -542,7 +452,7 @@ private fun VaultContentView(
         if (items.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    text = "अभी कोई प्राइवेट फाइल नहीं है।\nचैट में जैसे ही कोई फोटो या वीडियो भेजेगा, वह यहाँ स्वतः सेव हो जाएगा!",
+                    text = "No media is stored here yet. Vault items currently exist only in memory and are not saved across app restarts.",
                     fontSize = 13.sp,
                     color = ZentroTextSecondary,
                     textAlign = TextAlign.Center
@@ -659,6 +569,7 @@ fun VaultSecurityConfigDialog(
     onUpdatePattern: (List<Int>) -> Unit
 ) {
     var newPinInput by remember { mutableStateOf(vaultState.pinCode) }
+    var newPattern by remember { mutableStateOf(vaultState.patternCode) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -668,7 +579,7 @@ fun VaultSecurityConfigDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("सुरक्षा विधि चुनें (Choose Lock Method):", fontSize = 12.sp, color = ZentroTextSecondary)
-                LockType.values().forEach { type ->
+                listOf(LockType.PIN, LockType.PATTERN).forEach { type ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -697,16 +608,28 @@ fun VaultSecurityConfigDialog(
                             unfocusedTextColor = Color.White
                         )
                     )
+                } else if (vaultState.lockType == LockType.PATTERN) {
+                    InteractivePatternView(
+                        onPatternComplete = { newPattern = it },
+                        actionLabel = "Use this pattern"
+                    )
                 }
             }
         },
         confirmButton = {
             Button(
                 onClick = {
-                    if (vaultState.lockType == LockType.PIN && newPinInput.isNotEmpty()) {
-                        onUpdatePin(newPinInput)
+                    when (vaultState.lockType) {
+                        LockType.PIN -> onUpdatePin(newPinInput)
+                        LockType.PATTERN -> onUpdatePattern(newPattern)
+                        LockType.FACE, LockType.FINGERPRINT -> Unit
                     }
                     onDismiss()
+                },
+                enabled = when (vaultState.lockType) {
+                    LockType.PIN -> newPinInput.length == 4
+                    LockType.PATTERN -> newPattern.size >= 4
+                    LockType.FACE, LockType.FINGERPRINT -> false
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = ZentroPurple)
             ) {

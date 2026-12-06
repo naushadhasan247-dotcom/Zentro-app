@@ -160,68 +160,6 @@ fun VipVerifiedBadge(modifier: Modifier = Modifier, isLarge: Boolean = false) {
 }
 
 @Composable
-fun AdMobBannerView(
-    modifier: Modifier = Modifier,
-    unitId: String = "ca-app-pub-3940256099942544/6300978111",
-    onAdClicked: () -> Unit = {}
-) {
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
-            .clickable { onAdClicked() }
-            .testTag("admob_banner_view"),
-        shape = RoundedCornerShape(10.dp),
-        color = ZentroSurfaceVariant,
-        border = androidx.compose.foundation.BorderStroke(1.dp, ZentroCardBorder.copy(alpha = 0.6f))
-    ) {
-        Row(
-            modifier = Modifier
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    shape = RoundedCornerShape(4.dp),
-                    color = ZentroGold.copy(alpha = 0.2f),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, ZentroGold)
-                ) {
-                    Text(
-                        text = "Ad",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = ZentroGold,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                Column {
-                    Text(
-                        text = "Zentro Studio Pro 4K • Hardware Accelerated",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = ZentroTextPrimary
-                    )
-                    Text(
-                        text = "Sponsored 4K Link • 120Hz Fast Render",
-                        fontSize = 10.sp,
-                        color = ZentroTextSecondary
-                    )
-                }
-            }
-
-            Icon(
-                imageVector = Icons.Default.OpenInNew,
-                contentDescription = "Sponsored Link",
-                tint = ZentroCyan,
-                modifier = Modifier.size(16.dp)
-            )
-        }
-    }
-}
-
-@Composable
 fun ZentroTopBar(
     title: String = "ZENTRO 4K",
     onFaceSwapClick: () -> Unit,

@@ -42,7 +42,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.screens.auth.AuthScreen
-import com.example.ui.screens.call.Agora4KCallScreen
+import com.example.ui.screens.call.WebRtcCallScreen
 import com.example.ui.screens.camera.CameraStudioScreen
 import com.example.ui.screens.chat.ChatConversationScreen
 import com.example.ui.screens.chat.ChatListScreen
@@ -60,6 +60,20 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: ZentroViewModel by viewModels()
 
+    override fun onStart() {
+        super.onStart()
+        viewModel.adManager.attachActivity(this)
+        viewModel.adManager.onAppSessionStarted()
+    }
+
+    override fun onStop() {
+        if (!isChangingConfigurations) {
+            viewModel.adManager.onAppSessionEnded()
+        }
+        viewModel.adManager.attachActivity(null)
+        super.onStop()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -73,7 +87,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        viewModel.adMobManager.initialize(this)
+        viewModel.adManager.initialize(this)
         handleOAuthIntent(intent)
 
         setContent {
@@ -88,7 +102,7 @@ class MainActivity : ComponentActivity() {
                 com.example.ui.screens.system.BroadcastDialogHost(viewModel.cloud)
 
                 val currentScreen by viewModel.currentScreen.collectAsState()
-                val agoraState by viewModel.agoraManager.callState.collectAsState()
+                val callState by viewModel.callManager.callState.collectAsState()
                 val snackbarMessage by viewModel.snackbarMessage.collectAsState()
                 val activeSession by viewModel.activeChatSession.collectAsState()
 
@@ -146,7 +160,7 @@ class MainActivity : ComponentActivity() {
                         "camera_story" -> viewModel.navigateTo("feed")
                         "live" -> viewModel.navigateTo("feed")
                         "call" -> {
-                            viewModel.agoraManager.endCall()
+                            viewModel.callManager.endCall()
                             viewModel.navigateTo("feed")
                         }
                         else -> viewModel.navigateTo("feed")
@@ -195,8 +209,8 @@ class MainActivity : ComponentActivity() {
                             "reels" -> com.example.ui.screens.reels.ReelsScreen(
                                 viewModel = viewModel,
                                 onStartAgoraCall = { peerName ->
-                                    viewModel.verifyMutualFollowForCall(peerName, isVideo = false) {
-                                        viewModel.agoraManager.startCall(peerName = peerName)
+                                    viewModel.verifyMutualFollowForCall(peerName, isVideo = false) { target ->
+                                        viewModel.callManager.startCall(peerName = peerName, peerId = target.id)
                                         viewModel.navigateTo("call")
                                     }
                                 }
@@ -218,8 +232,12 @@ class MainActivity : ComponentActivity() {
                                 viewModel = viewModel,
                                 onBack = { viewModel.navigateTo("feed") },
                                 onStartCall = { peerName, isVideo ->
-                                    viewModel.verifyMutualFollowForCall(peerName, isVideo) {
-                                        viewModel.agoraManager.startCall(peerName = peerName, isVideo = isVideo)
+                                    viewModel.verifyMutualFollowForCall(peerName, isVideo) { target ->
+                                        viewModel.callManager.startCall(
+                                            peerName = peerName,
+                                            peerId = target.id,
+                                            isVideo = isVideo
+                                        )
                                         viewModel.navigateTo("call")
                                     }
                                 }
@@ -235,11 +253,11 @@ class MainActivity : ComponentActivity() {
                                                 peerName = peerName,
                                                 isVideo = isVideo,
                                                 peerHandle = session.participantHandle
-                                            ) {
-                                                viewModel.agoraManager.startCall(
+                                            ) { target ->
+                                                viewModel.callManager.startCall(
                                                     peerName = peerName,
+                                                    peerId = target.id,
                                                     isVideo = isVideo,
-                                                    peerHandle = session.participantHandle
                                                 )
                                                 viewModel.navigateTo("call")
                                             }
@@ -250,8 +268,12 @@ class MainActivity : ComponentActivity() {
                                         viewModel = viewModel,
                                         onBack = { viewModel.navigateTo("feed") },
                                         onStartCall = { peerName, isVideo ->
-                                            viewModel.verifyMutualFollowForCall(peerName, isVideo) {
-                                                viewModel.agoraManager.startCall(peerName = peerName, isVideo = isVideo)
+                                            viewModel.verifyMutualFollowForCall(peerName, isVideo) { target ->
+                                                viewModel.callManager.startCall(
+                                                    peerName = peerName,
+                                                    peerId = target.id,
+                                                    isVideo = isVideo
+                                                )
                                                 viewModel.navigateTo("call")
                                             }
                                         }
@@ -262,8 +284,12 @@ class MainActivity : ComponentActivity() {
                                 viewModel = viewModel,
                                 onNavigateToSettings = { viewModel.navigateTo("settings") },
                                 onStartAgoraCall = {
-                                    viewModel.verifyMutualFollowForCall("MD Naushad Alam", isVideo = false) {
-                                        viewModel.agoraManager.startCall(peerName = "MD Naushad Alam")
+                                    viewModel.verifyMutualFollowForCall("MD Naushad Alam", isVideo = false) { target ->
+                                        viewModel.callManager.startCall(
+                                            peerName = target.fullName,
+                                            peerId = target.id,
+                                            isVideo = false
+                                        )
                                         viewModel.navigateTo("call")
                                     }
                                 },
@@ -284,7 +310,7 @@ class MainActivity : ComponentActivity() {
                             "auth" -> AuthScreen(
                                 viewModel = viewModel
                             )
-                            "call" -> Agora4KCallScreen(
+                            "call" -> WebRtcCallScreen(
                                 viewModel = viewModel,
                                 onEndCall = { viewModel.navigateTo("feed") }
                             )
@@ -294,8 +320,8 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
-                        // Floating Agora Call HUD if a call is active in background
-                        if (agoraState.isInCall && currentScreen != "call") {
+                        // Floating call HUD if a call is active in background
+                        if (callState.isInCall && currentScreen != "call") {
                             Surface(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
@@ -312,7 +338,7 @@ class MainActivity : ComponentActivity() {
                                 ) {
                                     Icon(Icons.Default.Videocam, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("4K Call Active", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+                                    Text("${callState.engine.name} Call Active", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.Black)
                                 }
                             }
                             }
@@ -325,7 +351,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        viewModel.adMobManager.attachActivity(null)
+        viewModel.adManager.attachActivity(null)
         viewModel.speechManager.stopListening()
     }
 }

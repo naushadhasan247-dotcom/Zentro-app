@@ -97,7 +97,9 @@ object CloudRepository {
                 updateMessage = it.optString("update_message"),
                 maintenanceMode = it.optBoolean("maintenance_mode"),
                 maintenanceMessage = it.optString("maintenance_message"),
-                badWords = it.optString("bad_words")
+                badWords = it.optString("bad_words"),
+                callingMode = it.optString("calling_mode", "WEBRTC"),
+                agoraAppId = it.optString("agora_app_id")
             )
         }
 
@@ -221,6 +223,12 @@ object CloudRepository {
             put("p_apk_download_url", c.apkDownloadUrl); put("p_update_message", c.updateMessage)
             put("p_maintenance_mode", c.maintenanceMode); put("p_maintenance_message", c.maintenanceMessage)
             put("p_bad_words", c.badWords)
+        })
+
+    suspend fun adminUpdateCallingConfig(token: String, mode: String, agoraAppId: String) =
+        SupabaseClient.rpc("admin_update_calling_config", t(token) {
+            put("p_calling_mode", mode)
+            put("p_agora_app_id", agoraAppId)
         })
 
     suspend fun adminReports(token: String): Result<List<ReportItem>> =

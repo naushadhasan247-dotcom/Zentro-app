@@ -13,7 +13,9 @@ data class RemoteConfig(
     val updateMessage: String = "",
     val maintenanceMode: Boolean = false,
     val maintenanceMessage: String = "",
-    val badWords: String = ""
+    val badWords: String = "",
+    val callingMode: String = "WEBRTC",
+    val agoraAppId: String = ""
 )
 
 data class Broadcast(val id: Long, val title: String, val message: String)

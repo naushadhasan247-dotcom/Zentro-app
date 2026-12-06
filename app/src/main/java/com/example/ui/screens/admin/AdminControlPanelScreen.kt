@@ -79,7 +79,7 @@ private fun Notice(title: String, body: String) {
 
 @Composable
 private fun AdminTabs(vm: ZentroViewModel) {
-    val tabs = listOf("Stats", "Users", "Reels", "Broadcast", "System", "Reports")
+    val tabs = listOf("Stats", "Users", "Reels", "Broadcast", "System", "Calls", "Reports")
     var tab by remember { mutableIntStateOf(0) }
     val token = ""
     val toast: (String) -> Unit = { vm.showToast(it) }
@@ -93,6 +93,7 @@ private fun AdminTabs(vm: ZentroViewModel) {
             2 -> ReelsTab(vm, token, toast)
             3 -> BroadcastTab(token, toast)
             4 -> SystemTab(vm, token, toast)
+            5 -> CallsTab(vm, token, toast)
             else -> ReportsTab(token, toast)
         }
     }
@@ -466,6 +467,90 @@ private fun SystemTab(vm: ZentroViewModel, token: String, toast: (String) -> Uni
                 }
             }) { Text("Save All") }
             Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+// ----------------------------------------------------------------- CALLING
+@Composable
+private fun CallsTab(vm: ZentroViewModel, token: String, toast: (String) -> Unit) {
+    val config by vm.cloud.config.collectAsState()
+    val scope = rememberCoroutineScope()
+    val saved = config ?: RemoteConfig()
+    var mode by remember(config) { mutableStateOf(saved.callingMode) }
+    var appId by remember(config) { mutableStateOf(saved.agoraAppId) }
+    val validAppId = appId.trim().matches(Regex("[A-Fa-f0-9]{32}"))
+
+    LazyColumn(
+        Modifier.fillMaxSize().padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item {
+            Text("Call engine", color = Color.White, fontWeight = FontWeight.Bold)
+            Text(
+                "WebRTC is the default route and avoids Agora usage charges; Supabase, network, and TURN costs or limits may still apply. Auto can incur Agora charges after fallback.",
+                color = ZentroTextSecondary,
+                fontSize = 12.sp
+            )
+        }
+        item {
+            listOf(
+                "WEBRTC" to "WebRTC (default)",
+                "AGORA" to "Agora only",
+                "AUTO" to "Auto (WebRTC, then Agora)"
+            ).forEach { (value, label) ->
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(
+                        selected = mode == value,
+                        onClick = { mode = value }
+                    )
+                    Text(label, color = Color.White, fontSize = 13.sp)
+                }
+            }
+        }
+        item {
+            OutlinedTextField(
+                value = appId,
+                onValueChange = { appId = it.trim() },
+                label = { Text("Agora App ID") },
+                supportingText = {
+                    Text(
+                        "Public identifier only (32 hex characters). Keep the App Certificate in Supabase Function secrets.",
+                        color = ZentroTextSecondary
+                    )
+                },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (mode != "WEBRTC" && !validAppId) {
+                Text("Agora/App ID is required for this mode.", color = ZentroNeonPink, fontSize = 12.sp)
+            }
+            Text(
+                "Deploy the agora-call-token Edge Function and set AGORA_APP_CERTIFICATE as a Supabase Function secret before enabling Agora.",
+                color = ZentroTextSecondary,
+                fontSize = 11.sp
+            )
+        }
+        item {
+            Button(
+                enabled = mode == "WEBRTC" || validAppId,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    scope.launch {
+                        CloudRepository.adminUpdateCallingConfig(token, mode, appId.trim())
+                            .onSuccess {
+                                toast("✅ Call settings saved")
+                                vm.cloud.refreshNow()
+                            }
+                            .onFailure { toast("❌ ${it.message}") }
+                    }
+                }
+            ) {
+                Text("Save call settings")
+            }
         }
     }
 }

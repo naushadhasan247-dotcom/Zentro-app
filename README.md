@@ -44,13 +44,29 @@ Panel -> System -> Maintenance ON. Normal users see the Maintenance screen. An a
 ## Build the APK on GitHub
 1. Push this project to a GitHub repo.
 2. Repo -> Settings -> Secrets and variables -> Actions -> add the secrets you have:
-   `AGORA_APP_ID`, `ADMOB_APP_ID`, `ADMOB_REWARDED_UNIT_ID`, `ADMOB_INTERSTITIAL_UNIT_ID`,
+   `ADMOB_APP_ID`, `ADMOB_REWARDED_UNIT_ID`, `ADMOB_INTERSTITIAL_UNIT_ID`,
    `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_UPLOAD_PRESET`, `STARTIO_APP_ID`, `UNITY_GAME_ID`, `UNITY_REWARDED_PLACEMENT`, `UNITY_INTERSTITIAL_PLACEMENT`,
-   (optional: `AGORA_TOKEN`, `FACEBOOK_APP_ID`, `FACEBOOK_CLIENT_TOKEN`).
+   (optional: `FACEBOOK_APP_ID`, `FACEBOOK_CLIENT_TOKEN`).
 3. Actions tab -> "Build APK" -> Run workflow. Download `zentro-debug-apk` from the run's artifacts.
 
 Missing secrets are fine: that service is simply switched off (AdMob falls back to Google test ids).
 Use test ads on your own phone (`ADS_TEST_MODE=true`) so your ad accounts are not flagged for self-clicks.
+
+## Hybrid calling
+WebRTC is the default call engine. In VIP Admin -> Calls, choose `WEBRTC`, `AGORA`, or `AUTO`; the Agora App ID is stored in the public Supabase app configuration and is not an App Certificate.
+
+For Agora token authentication, apply `supabase_schema.sql`, then set `AGORA_APP_CERTIFICATE` with `supabase secrets set AGORA_APP_CERTIFICATE='YOUR_CERTIFICATE'` and deploy with `supabase functions deploy agora-call-token`. Never put the App Certificate in the APK, a GitHub build variable, or the admin App ID field.
+
+WebRTC requests both Google STUN endpoints and can add TURN URLs configured in Supabase. The current short-lived credential implementation supports Coturn REST authentication (HMAC-SHA1 with a one-hour expiry), not vendor-specific Metered/Twilio credential APIs. For Coturn:
+
+1. Configure Coturn with `use-auth-secret`, `static-auth-secret` equal to the secret below, and a matching `realm`; allow the configured UDP/TCP ports through the host firewall.
+2. Set Edge Function secrets (never Android build variables): `supabase secrets set TURN_URLS='turn:turn.example.com:3478?transport=udp,turns:turn.example.com:5349?transport=tcp' TURN_SHARED_SECRET='REPLACE_WITH_RANDOM_COTURN_SECRET'`. `TURN_URLS` is a comma-separated list; `TURN_SHARED_SECRET` must match Coturn's `static-auth-secret`.
+3. Optionally add provider STUN URLs via `supabase secrets set CALL_STUN_URLS='stun:provider.example:3478'`. The two Google STUN URLs remain enabled.
+4. Deploy the function: `supabase functions deploy call-ice-config`. It validates the Supabase session and authorized mutual-follow call room before returning ephemeral ICE credentials.
+
+The call room schema and app support private **1:1 calls only**. Group calling is not implemented. WebRTC and Agora are never run concurrently for one call: `WEBRTC` selects WebRTC, `AGORA` selects Agora, and `AUTO` ends the failed WebRTC attempt before starting Agora. Agora token issuance also requires `AGORA_APP_CERTIFICATE` as a Supabase Edge Function secret and a public App ID configured by VIP Admin. Do not put the certificate/API credentials in Android, `.env`, or GitHub Actions.
+
+After applying `supabase_schema.sql`, deploy both Edge Functions with `supabase functions deploy call-ice-config` and `supabase functions deploy agora-call-token`. Agora use may incur provider charges; `AUTO` uses Agora after a WebRTC ICE failure when the peer connection and token service are configured.
 
 ## Local build
 Copy `.env.example` to `.env`, fill in values, open in Android Studio.
@@ -61,7 +77,7 @@ Copy `.env.example` to `.env`, fill in values, open in Android Studio.
 * Chat messages are still local Room data in this build; the SQL chat schema is not yet wired to message transport/realtime.
 
 ## Calls
-Agora RTC. Both people join the room `zentro_<userA>_<userB>`. There is no configured server call invitation or FCM ringing flow yet; both must press Call.
+One-to-one WebRTC is the default call engine with Supabase Realtime signaling. Agora is an exclusive alternative/fallback engine, selected by VIP Admin. There is no server call invitation or FCM ringing flow yet; both participants must open the app and join the call.
 
 ## Cloudinary (photo / video upload)
 1. Cloudinary console -> Settings -> Upload -> Upload presets -> Add preset -> Signing mode **Unsigned**.

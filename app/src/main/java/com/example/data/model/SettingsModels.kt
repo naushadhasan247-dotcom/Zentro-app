@@ -50,19 +50,10 @@ data class AccountSettingsState(
     val voicePanicLockEnabled: Boolean = true,
     val isPanicLocked: Boolean = false,
 
-    // Voice Owner Authentication & Voice Match Security (यूज़र वॉइस बायोमेट्रिक्स)
-    val voiceMatchSecurityEnabled: Boolean = false,
-    val isOwnerVoiceEnrolled: Boolean = false,
-    val ownerVoiceConfidenceThreshold: Float = 0.85f,
-
     // Growth & Truecaller
     val isTruecallerConnected: Boolean = false,
     val truecallerHandle: String = "@noushadhasan247",
     val photoLightLevel: Float = 1.20f,
-
-    // 3D Dangerous Badge & AdMob Expiry State
-    val dangerousBadgeExpiryTimestamp: Long = 0L,
-    val dangerousBadgeAdsWatched: Int = 0,
 
     // Family Center & Payments
     val familySupervisionActive: Boolean = false,
@@ -81,10 +72,5 @@ data class AccountSettingsState(
 }
 
 data class AdMobState(
-    val isAppOpenAdLoaded: Boolean = true,
-    val isBannerAdVisible: Boolean = true,
-    val isInterstitialReady: Boolean = true,
-    val isRewardedAdReady: Boolean = true,
-    val rewardedCoins: Int = 0,
     val lastAdEventType: String = "Ads not started"
 )

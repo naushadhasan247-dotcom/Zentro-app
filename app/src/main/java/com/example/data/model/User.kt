@@ -59,7 +59,7 @@ data class User(
                 username = handle,
                 bio = "",
                 avatarUrl = avatarUrl,
-                isVerified = false,
+                isVerified = verified,
                 followersDisplay = "0",
                 followingDisplay = "0",
                 postsDisplay = "0",
