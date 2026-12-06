@@ -38,7 +38,6 @@ android {
     }
 
     val envInsta = env("INSTA")
-    val envGemini = env("GEMINI_API_KEY", "MY_GEMINI_API_KEY")
 
     // AdMob (defaults are Google's public TEST ids, safe for development)
     val envAdMobAppId = env("ADMOB_APP_ID", "ca-app-pub-3940256099942544~3347511713")
@@ -67,7 +66,6 @@ android {
 
     buildConfigField("boolean", "ADS_TEST_MODE", (env("ADS_TEST_MODE", "false").lowercase() == "true").toString())
     buildConfigField("String", "INSTA", "\"$envInsta\"")
-    buildConfigField("String", "GEMINI_API_KEY", "\"$envGemini\"")
     buildConfigField("String", "ADMOB_APP_ID", "\"$envAdMobAppId\"")
     buildConfigField("String", "ADMOB_REWARDED_UNIT_ID", "\"$envAdMobRewarded\"")
     buildConfigField("String", "ADMOB_INTERSTITIAL_UNIT_ID", "\"$envAdMobInterstitial\"")

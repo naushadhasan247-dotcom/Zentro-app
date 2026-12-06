@@ -2,8 +2,8 @@ package com.example.data.model
 
 data class AccountSettingsState(
     // Account Center
-    val twoFactorEnabled: Boolean = true,
-    val biometricLoginEnabled: Boolean = true,
+    val twoFactorEnabled: Boolean = false,
+    val biometricLoginEnabled: Boolean = false,
     val adPersonalization: Boolean = false,
 
     // How You Use Zentro
@@ -49,15 +49,13 @@ data class AccountSettingsState(
     val isPanicLocked: Boolean = false,
 
     // Voice Owner Authentication & Voice Match Security (यूज़र वॉइस बायोमेट्रिक्स)
-    val voiceMatchSecurityEnabled: Boolean = true,
-    val isOwnerVoiceEnrolled: Boolean = true,
+    val voiceMatchSecurityEnabled: Boolean = false,
+    val isOwnerVoiceEnrolled: Boolean = false,
     val ownerVoiceConfidenceThreshold: Float = 0.85f,
 
     // Growth & Truecaller
-    val isTruecallerConnected: Boolean = true,
+    val isTruecallerConnected: Boolean = false,
     val truecallerHandle: String = "@noushadhasan247",
-    val blueTickVideosWatched: Int = 0,
-    val creatorCoins: Int = 500,
     val photoLightLevel: Float = 1.20f,
 
     // 3D Dangerous Badge & AdMob Expiry State
@@ -66,9 +64,7 @@ data class AccountSettingsState(
 
     // Family Center & Payments
     val familySupervisionActive: Boolean = false,
-    val zentroStudioProSubscribed: Boolean = true,
-    val adPaymentsBalance: String = "$150.00 Credit",
-    val accountStatus: String = "Good Standing (Verified)"
+    val accountStatus: String = "Unknown"
 )
 
 data class AdMobState(
@@ -76,6 +72,6 @@ data class AdMobState(
     val isBannerAdVisible: Boolean = true,
     val isInterstitialReady: Boolean = true,
     val isRewardedAdReady: Boolean = true,
-    val rewardedCoins: Int = 250,
-    val lastAdEventType: String = "Sponsored 4K Network Active (100% Fill Rate)"
+    val rewardedCoins: Int = 0,
+    val lastAdEventType: String = "Ads not started"
 )

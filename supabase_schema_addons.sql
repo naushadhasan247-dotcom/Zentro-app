@@ -9,12 +9,42 @@ create extension if not exists pgcrypto with schema extensions;
 alter table public.profiles add column if not exists auth_user_id uuid unique references auth.users(id) on delete cascade;
 create index if not exists profiles_auth_user_id_idx on public.profiles(auth_user_id);
 
+-- Keep the existing RPC name while binding profile writes to the authenticated owner.
+do $$
+begin
+  if to_regprocedure('public.sync_profile(text,text,text,text,text,text,text,bigint,bigint,bigint,integer)') is not null
+     and to_regprocedure('public._sync_profile_unchecked(text,text,text,text,text,text,text,bigint,bigint,bigint,integer)') is null then
+    execute 'alter function public.sync_profile(text,text,text,text,text,text,text,bigint,bigint,bigint,integer) rename to _sync_profile_unchecked';
+  end if;
+end $$;
+
+create or replace function public.sync_profile(
+  p_id text, p_username text, p_full_name text, p_email text, p_avatar_url text, p_bio text,
+  p_device_id text, p_followers bigint, p_following bigint, p_posts bigint, p_applied_ver int
+) returns json language plpgsql security definer set search_path = public, auth as $$
+declare result json;
+begin
+  if auth.uid() is null or p_id <> auth.uid()::text then
+    raise exception 'Profile can only be synchronized by its authenticated owner';
+  end if;
+  result := public._sync_profile_unchecked(
+    p_id, p_username, p_full_name, p_email, p_avatar_url, p_bio, p_device_id,
+    p_followers, p_following, p_posts, p_applied_ver
+  );
+  update public.profiles set auth_user_id = auth.uid() where id = p_id;
+  return result;
+end $$;
+revoke all on function public._sync_profile_unchecked(text,text,text,text,text,text,text,bigint,bigint,bigint,int) from public, anon, authenticated;
+revoke all on function public.sync_profile(text,text,text,text,text,text,text,bigint,bigint,bigint,int) from public, anon;
+grant execute on function public.sync_profile(text,text,text,text,text,text,text,bigint,bigint,bigint,int) to authenticated;
+
 -- Admin check is derived from the verified Supabase JWT email, never from a client-supplied flag.
 create or replace function public.is_net_admin()
 returns boolean language sql stable security invoker
 set search_path = public, auth
 as $$
-  select lower(coalesce(auth.jwt() ->> 'email', '')) = 'naushadalam5507@gmail.com'
+  select lower(coalesce(auth.jwt() ->> 'email', '')) in
+    ('naushadalam5507@gmail.com', 'noushadalam5507@gmail.com')
 $$;
 revoke all on function public.is_net_admin() from public;
 grant execute on function public.is_net_admin() to authenticated;
@@ -145,6 +175,37 @@ alter table public.referrals enable row level security;
 drop policy if exists "users read own referrals" on public.referrals;
 create policy "users read own referrals" on public.referrals for select to authenticated using (referrer_id = auth.uid() or public.is_net_admin());
 
+create table if not exists public.user_settings (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  settings jsonb not null default '{}'::jsonb check (jsonb_typeof(settings) = 'object'),
+  updated_at timestamptz not null default now()
+);
+alter table public.user_settings enable row level security;
+revoke all on public.user_settings from anon, authenticated;
+
+create or replace function public.get_my_settings()
+returns jsonb language plpgsql security definer set search_path = public, auth
+as $$
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  return (select settings from public.user_settings where user_id = auth.uid());
+end $$;
+
+create or replace function public.save_my_settings(p_settings jsonb)
+returns void language plpgsql security definer set search_path = public, auth
+as $$
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  if p_settings is null or jsonb_typeof(p_settings) <> 'object' then
+    raise exception 'Settings must be a JSON object';
+  end if;
+  insert into public.user_settings(user_id, settings, updated_at)
+  values (auth.uid(), p_settings, now())
+  on conflict (user_id) do update set settings = excluded.settings, updated_at = excluded.updated_at;
+end $$;
+revoke all on function public.get_my_settings(), public.save_my_settings(jsonb) from public, anon;
+grant execute on function public.get_my_settings(), public.save_my_settings(jsonb) to authenticated;
+
 -- Push tokens are private to their owner; server-side notification delivery should use OneSignal REST key.
 create table if not exists public.push_devices (
   id uuid primary key default gen_random_uuid(),
@@ -176,14 +237,16 @@ create or replace function public._require_admin(p_token text default null)
 returns void language plpgsql security definer set search_path = public, auth
 as $$
 begin
-  if lower(coalesce(auth.jwt() ->> 'email', '')) <> 'naushadalam5507@gmail.com' then
+  if lower(coalesce(auth.jwt() ->> 'email', '')) not in
+      ('naushadalam5507@gmail.com', 'noushadalam5507@gmail.com') then
     raise exception 'not authorized';
   end if;
 end $$;
 create or replace function public.verify_admin(p_token text default null)
 returns boolean language sql stable security definer set search_path = public, auth
 as $$
-  select lower(coalesce(auth.jwt() ->> 'email', '')) = 'naushadalam5507@gmail.com'
+  select lower(coalesce(auth.jwt() ->> 'email', '')) in
+    ('naushadalam5507@gmail.com', 'noushadalam5507@gmail.com')
 $$;
 revoke all on function public._require_admin(text) from public, anon;
 revoke all on function public.verify_admin(text) from public, anon;

@@ -28,8 +28,8 @@ object AppConfig {
     private const val ADMOB_REWARDED_UNIT_ID = "ca-app-pub-3940256099942544/5224354917"
     private const val ADMOB_INTERSTITIAL_UNIT_ID = "ca-app-pub-3940256099942544/1033173712"
 
-    const val ADMIN_EMAIL = "noushadalam5507@gmail.com"
-    val ADMIN_EMAILS = setOf("noushadalam5507@gmail.com", "naushadalam5507@gmail.com")
+    const val ADMIN_EMAIL = "naushadalam5507@gmail.com"
+    val ADMIN_EMAILS = setOf("naushadalam5507@gmail.com", "noushadalam5507@gmail.com")
 
     fun isAdminEmail(email: String?): Boolean {
         val clean = email?.trim()?.lowercase() ?: return false

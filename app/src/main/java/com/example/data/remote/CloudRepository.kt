@@ -1,10 +1,17 @@
 package com.example.data.remote
 
 import com.example.data.model.User
+import com.example.data.model.AccountSettingsState
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import org.json.JSONObject
 
-/** All Supabase calls used by the app. Writes are RPC-only; admin RPCs need the admin token (checked in SQL). */
+/** All Supabase calls used by the app. Admin RPC authorization is enforced from the signed-in JWT in SQL. */
 object CloudRepository {
+    private val settingsAdapter by lazy {
+        Moshi.Builder().add(KotlinJsonAdapterFactory()).build().adapter(AccountSettingsState::class.java)
+    }
+
 
     suspend fun syncProfile(
         id: String,
@@ -76,6 +83,20 @@ object CloudRepository {
             put("p_applied_ver", appliedFollowerVer)
         }).map { it.toProfile() }
 
+    suspend fun fetchMySettings(): Result<AccountSettingsState> =
+        SupabaseClient.rpc("get_my_settings").mapCatching { json ->
+            if (json.isBlank() || json == "null") AccountSettingsState()
+            else settingsAdapter.fromJson(json)
+                ?: throw IllegalStateException("Supabase returned invalid account settings")
+        }
+
+    suspend fun saveMySettings(settings: AccountSettingsState): Result<Unit> =
+        runCatching { JSONObject(settingsAdapter.toJson(settings)) }
+            .fold(
+                onSuccess = { SupabaseClient.rpc("save_my_settings", JSONObject().put("p_settings", it)).map { Unit } },
+                onFailure = { Result.failure(it) }
+            )
+
     suspend fun viewReel(reelId: String) {
         SupabaseClient.rpc("increment_reel_view", JSONObject().put("p_reel_id", reelId.removePrefix("cl_")))
     }
@@ -89,8 +110,8 @@ object CloudRepository {
     // ---------- admin (token checked server-side) ----------
     private fun t(token: String, block: JSONObject.() -> Unit = {}) = JSONObject().put("p_token", token).apply(block)
 
-    suspend fun verifyAdmin(token: String): Boolean =
-        SupabaseClient.rpc("verify_admin", t(token)).getOrNull()?.trim() == "true"
+    suspend fun verifyAdmin(): Boolean =
+        SupabaseClient.rpc("verify_admin", JSONObject()).getOrNull()?.trim() == "true"
 
     suspend fun adminStats(token: String): Result<AdminStats> =
         SupabaseClient.rpcObject("admin_stats", t(token)).map {

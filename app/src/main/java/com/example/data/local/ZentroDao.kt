@@ -107,7 +107,7 @@ interface ZentroDao {
     @Query("DELETE FROM follows WHERE followerId IN ('usr_kashish','usr_zoya','usr_karan','usr_mohammad','usr_shehzadi','usr_ncc','usr_qaish') OR followeeId IN ('usr_kashish','usr_zoya','usr_karan','usr_mohammad','usr_shehzadi','usr_ncc','usr_qaish')")
     suspend fun deleteDemoFollows()
 
-    @Query("DELETE FROM users WHERE id IN ('usr_kashish','usr_zoya','usr_karan','usr_mohammad','usr_shehzadi','usr_ncc','usr_qaish') OR (id = 'vip_admin_naushad' AND rawFollowers >= 100000000)")
+    @Query("DELETE FROM users WHERE id IN ('usr_kashish','usr_zoya','usr_karan','usr_mohammad','usr_shehzadi','usr_ncc','usr_qaish','vip_admin_naushad')")
     suspend fun deleteDemoUsers()
 
     // Follow graph

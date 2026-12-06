@@ -9,15 +9,25 @@ import kotlinx.coroutines.flow.flow
 class ZentroRepository(private val dao: ZentroDao) {
 
     /** [verified] is true only after Supabase has confirmed the Google account; admin rights depend on it. */
-    suspend fun getOrCreateUser(email: String, fullName: String? = null, verified: Boolean = false, authId: String? = null): User {
+    suspend fun getOrCreateUser(
+        email: String,
+        fullName: String? = null,
+        verified: Boolean = false,
+        authId: String? = null,
+        avatarUrl: String = ""
+    ): User {
         val normalized = email.trim().lowercase()
-        val fresh = User.createProfile(normalized, fullName, verified)
-        if (fresh.isVipAdmin) {
-            dao.insertUser(fresh)
-            return fresh
+        val fresh = User.createProfile(normalized, fullName, verified, avatarUrl, authId)
+        dao.getUserById(fresh.id)?.let { existing ->
+            return existing.copy(
+                email = normalized,
+                fullName = fullName?.takeIf { it.isNotBlank() } ?: existing.fullName,
+                avatarUrl = avatarUrl.ifBlank { existing.avatarUrl },
+                isVipAdmin = fresh.isVipAdmin
+            ).also { dao.updateUser(it) }
         }
-        dao.findUserByEmail(normalized)?.takeIf { !it.isVipAdmin }?.let { return it }
-        val user = if (authId != null) fresh.copy(id = authId) else fresh
+        dao.findUserByEmail(normalized)?.takeIf { it.id == fresh.id }?.let { return it }
+        val user = fresh
         dao.insertUser(user)
         return user
     }
@@ -192,7 +202,9 @@ class ZentroRepository(private val dao: ZentroDao) {
     suspend fun updateUser(user: User) = dao.updateUser(user)
 
     suspend fun updateUserProfile(userId: String, newName: String, newUsername: String, newBio: String): User {
-        val current = dao.getUserById(userId) ?: dao.findUserByEmail(userId) ?: User.createProfile(User.VIP_EMAIL)
+        val current = dao.getUserById(userId)
+            ?: dao.findUserByEmail(userId)
+            ?: throw IllegalStateException("Authenticated profile not found")
         val cleanUser = newUsername.trim().lowercase().removePrefix("@").replace(" ", "_").ifEmpty { "creator" }
         val cleanName = newName.trim().ifEmpty { cleanUser }
         val updated = current.copy(

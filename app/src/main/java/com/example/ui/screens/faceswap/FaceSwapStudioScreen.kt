@@ -94,13 +94,7 @@ fun queryDevicePhotos(context: Context): List<Uri> {
 }
 
 /**
- * AI Video Face-Swap Studio Screen
- * Complete Workflow:
- * 1. Template Selection from 4K Video Templates (Snapx Trending Bollywood / South / Reels)
- * 2. Upload Photo (Android Photo Picker, Device Gallery scan with permissions, or Demo Faces)
- * 3. AdMob Rewarded Video Ad gate (monetization feature)
- * 4. Neural Face-Swap synthesis with real-time progressive loading bar
- * 5. Display Final 4K Video with download and social share options
+ * Face-swap UI. Rendering stays unavailable until a real provider is configured.
  */
 @Composable
 fun FaceSwapStudioScreen(
@@ -108,7 +102,6 @@ fun FaceSwapStudioScreen(
     onBack: () -> Unit
 ) {
     val state by viewModel.faceSwapState.collectAsState()
-    val adState by viewModel.adMobManager.adState.collectAsState()
     val context = LocalContext.current
 
     val onPhotoSelected: (Uri) -> Unit = { uri ->
@@ -182,7 +175,6 @@ fun FaceSwapStudioScreen(
         topBar = {
             FaceSwapTopBar(
                 currentStep = state.currentStep,
-                rewardedCoins = adState.rewardedCoins,
                 onBack = {
                     if (state.currentStep == FaceSwapStep.SELECT_TEMPLATE) {
                         onBack()
@@ -226,48 +218,23 @@ fun FaceSwapStudioScreen(
                         },
                         onSelectSampleAvatar = { viewModel.selectSampleAvatar(it) },
                         onChangeTemplate = { viewModel.resetFaceSwapFlow() },
-                        onProceed = { viewModel.proceedToAdGate() }
+                        onProceed = { viewModel.showUnavailableFaceSwap() }
                     )
                 }
 
-                FaceSwapStep.WATCH_AD_GATE -> {
-                    AdGateView(
-                        state = state,
-                        rewardCoins = 50,
-                        onWatchAd = { viewModel.triggerRewardedAdAndGenerateVideo() },
-                        onCancel = { viewModel.backFaceSwapStep() }
-                    )
+                FaceSwapStep.SERVICE_UNAVAILABLE -> {
+                    FaceSwapUnavailableView(onBack = { viewModel.backFaceSwapStep() })
                 }
 
                 FaceSwapStep.PROCESSING -> {
-                    ProcessingView(
-                        progress = state.processingProgress,
-                        stage = state.processingStage,
-                        template = state.selectedTemplate
-                    )
+                    FaceSwapUnavailableView(onBack = { viewModel.backFaceSwapStep() })
                 }
 
                 FaceSwapStep.RESULT_PREVIEW -> {
-                    ResultPreviewView(
-                        state = state,
-                        onDownload = { viewModel.downloadFaceSwapVideo() },
-                        onShare = {
-                            viewModel.showToast("🚀 Shared to Nestroflox Feats feed!")
-                            viewModel.navigateTo("feed")
-                        },
-                        onCreateAnother = { viewModel.resetFaceSwapFlow() }
-                    )
+                    FaceSwapUnavailableView(onBack = { viewModel.backFaceSwapStep() })
                 }
             }
 
-            // Interactive Google AdMob Rewarded Video Ad Modal
-            if (state.showAdDialog) {
-                AdMobRewardedAdModal(
-                    rewardCoins = 50,
-                    onCloseEarly = { viewModel.dismissRewardedAdEarly() },
-                    onRewardEarned = { viewModel.completeRewardedAdAndStartRender() }
-                )
-            }
         }
     }
 }
@@ -275,7 +242,6 @@ fun FaceSwapStudioScreen(
 @Composable
 private fun FaceSwapTopBar(
     currentStep: FaceSwapStep,
-    rewardedCoins: Int,
     onBack: () -> Unit
 ) {
     Surface(
@@ -331,9 +297,9 @@ private fun FaceSwapTopBar(
                         text = when (currentStep) {
                             FaceSwapStep.SELECT_TEMPLATE -> "Step 1/4: Choose Video Template"
                             FaceSwapStep.UPLOAD_PHOTO -> "Step 2/4: Upload Your Face Photo"
-                            FaceSwapStep.WATCH_AD_GATE -> "Step 3/4: Unlock via Rewarded Ad"
-                            FaceSwapStep.PROCESSING -> "Synthesizing Neural 4K Video..."
-                            FaceSwapStep.RESULT_PREVIEW -> "Generation Complete 🎉"
+                            FaceSwapStep.SERVICE_UNAVAILABLE -> "Face-swap service unavailable"
+                            FaceSwapStep.PROCESSING -> "Processing unavailable"
+                            FaceSwapStep.RESULT_PREVIEW -> "No generated result"
                         },
                         fontSize = 10.5.sp,
                         color = Color(0xFF8E9BAE)
@@ -341,26 +307,6 @@ private fun FaceSwapTopBar(
                 }
             }
 
-            // Render Coins Balance HUD
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = Color(0xFF1B162B),
-                border = BorderStroke(1.dp, NeonGold.copy(alpha = 0.7f))
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("🪙", fontSize = 12.sp)
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "$rewardedCoins",
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = NeonGold
-                    )
-                }
-            }
         }
     }
 }
@@ -1033,18 +979,8 @@ private fun UploadPhotoView(
     }
 }
 
-/**
- * STEP 3: AdMob Rewarded Video Ad Gate View
- */
 @Composable
-private fun AdGateView(
-    state: com.example.data.model.FaceSwapUiState,
-    rewardCoins: Int,
-    onWatchAd: () -> Unit,
-    onCancel: () -> Unit
-) {
-    val template = state.selectedTemplate ?: return
-
+private fun FaceSwapUnavailableView(onBack: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -1056,30 +992,15 @@ private fun AdGateView(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
             color = Color(0xFF10121F),
-            border = BorderStroke(1.2.dp, Brush.horizontalGradient(listOf(NeonGold, NeonCyan)))
+            border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.6f))
         ) {
             Column(
                 modifier = Modifier.padding(22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Ad Badge
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = NeonGold.copy(alpha = 0.2f),
-                    border = BorderStroke(1.dp, NeonGold)
-                ) {
-                    Text(
-                        text = "🎬 ADMOB REWARDED VIDEO AD",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Black,
-                        color = NeonGold,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
-
                 Text(
-                    text = "Unlock 4K Neural Video Render",
+                    text = "Face-swap rendering is unavailable",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
@@ -1087,68 +1008,11 @@ private fun AdGateView(
                 )
 
                 Text(
-                    text = "Free Cloud GPU rendering is sponsored by our ad partners. Watch the rewarded video ad to complete the verification and earn +$rewardCoins Render Coins!",
+                    text = "A real face-swap provider is not configured. No video, reward, or charge has been created.",
                     fontSize = 12.sp,
                     color = Color(0xFF9AA7C2),
                     textAlign = TextAlign.Center
                 )
-
-                // Selected target preview pill
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = Color(0xFF161B2E),
-                    border = BorderStroke(1.dp, Color(0xFF232D48)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("🎯", fontSize = 16.sp)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column {
-                            Text(
-                                text = "Target: ${template.title}",
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                            Text(
-                                text = "Role: ${template.characterRole} • 4K 60FPS",
-                                fontSize = 10.sp,
-                                color = NeonCyan
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                // Watch Ad Button
-                Button(
-                    onClick = onWatchAd,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .testTag("watch_rewarded_ad_button"),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = NeonGold)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.PlayCircle,
-                            contentDescription = null,
-                            tint = Color.Black
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Watch Rewarded Ad (+${rewardCoins} Coins)",
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Black,
-                            color = Color.Black
-                        )
-                    }
-                }
 
                 OutlinedButton(
                     onClick = onCancel,

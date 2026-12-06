@@ -133,7 +133,7 @@ data class FaceSwapTemplate(
 enum class FaceSwapStep {
     SELECT_TEMPLATE,
     UPLOAD_PHOTO,
-    WATCH_AD_GATE,
+    SERVICE_UNAVAILABLE,
     PROCESSING,
     RESULT_PREVIEW
 }
@@ -146,7 +146,7 @@ data class GeneratedFaceSwapVideo(
     val sourcePhotoUri: String? = null,
     val sampleAvatarRes: Int? = null,
     val previewDrawableRes: Int,
-    val renderCoinsEarned: Int = 50,
+    val renderCoinsEarned: Int = 0,
     val timestamp: Long = System.currentTimeMillis(),
     val isDownloaded: Boolean = false,
     val videoQuality: String = "4K 60FPS"

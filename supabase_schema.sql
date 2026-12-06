@@ -169,13 +169,17 @@ create or replace function public.sync_profile(
 ) returns json language plpgsql security definer set search_path = public as $$
 declare r public.profiles; dev_blocked boolean := false;
 begin
+  if auth.uid() is null or p_id <> auth.uid()::text then
+    raise exception 'Profile can only be synchronized by its authenticated owner';
+  end if;
   if coalesce(p_id, '') = '' then raise exception 'id required'; end if;
-  insert into public.profiles as p (id, username, full_name, email, avatar_url, bio, device_id,
+  insert into public.profiles as p (id, auth_user_id, username, full_name, email, avatar_url, bio, device_id,
                                     followers_count, following_count, posts_count, last_seen)
-  values (p_id, coalesce(p_username,''), coalesce(p_full_name,''), coalesce(p_email,''), coalesce(p_avatar_url,''),
+  values (p_id, auth.uid(), coalesce(p_username,''), coalesce(p_full_name,''), coalesce(p_email,''), coalesce(p_avatar_url,''),
           coalesce(p_bio,''), coalesce(p_device_id,''), greatest(0, coalesce(p_followers,0)),
           greatest(0, coalesce(p_following,0)), greatest(0, coalesce(p_posts,0)), now())
   on conflict (id) do update set
+    auth_user_id = auth.uid(),
     username = excluded.username, full_name = excluded.full_name, email = excluded.email,
     avatar_url = excluded.avatar_url, bio = excluded.bio,
     device_id = case when excluded.device_id <> '' then excluded.device_id else p.device_id end,
@@ -431,7 +435,7 @@ grant select (id, username, full_name, avatar_url, bio, followers_count, followi
 grant select on public.app_config, public.broadcasts, public.reels to anon, authenticated;
 
 grant execute on function
-  public.verify_admin(text), public.sync_profile(text,text,text,text,text,text,text,bigint,bigint,bigint,int),
+  public.verify_admin(text),
   public.increment_reel_view(uuid), public.report_message(text,text,text,text,text),
   public.user_publish_reel(text,text,text,text,text),
   public.admin_stats(text), public.admin_list_users(text,text,boolean,int),
@@ -442,6 +446,10 @@ grant execute on function
   public.admin_update_config(text,int,boolean,text,text,boolean,text,text),
   public.admin_list_reports(text), public.admin_resolve_report(text,bigint,boolean)
 to anon, authenticated;
+revoke execute on function public.sync_profile(text,text,text,text,text,text,text,bigint,bigint,bigint,int) from public, anon;
+grant execute on function public.sync_profile(text,text,text,text,text,text,text,bigint,bigint,bigint,int) to authenticated;
+revoke execute on function public.get_my_settings(), public.save_my_settings(jsonb) from public, anon;
+grant execute on function public.get_my_settings(), public.save_my_settings(jsonb) to authenticated;
 
 -- ---------------------------------------------------------------- Legacy admin_secrets table remains for backward compatibility only.
 -- Admin authorization is replaced below by the exact Supabase JWT email.
@@ -471,7 +479,8 @@ create or replace function public.is_net_admin()
 returns boolean language sql stable security invoker
 set search_path = public, auth
 as $$
-  select lower(coalesce(auth.jwt() ->> 'email', '')) = 'naushadalam5507@gmail.com'
+  select lower(coalesce(auth.jwt() ->> 'email', '')) in
+    ('naushadalam5507@gmail.com', 'noushadalam5507@gmail.com')
 $$;
 revoke all on function public.is_net_admin() from public;
 grant execute on function public.is_net_admin() to authenticated;
@@ -602,6 +611,37 @@ alter table public.referrals enable row level security;
 drop policy if exists "users read own referrals" on public.referrals;
 create policy "users read own referrals" on public.referrals for select to authenticated using (referrer_id = auth.uid() or public.is_net_admin());
 
+create table if not exists public.user_settings (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  settings jsonb not null default '{}'::jsonb check (jsonb_typeof(settings) = 'object'),
+  updated_at timestamptz not null default now()
+);
+alter table public.user_settings enable row level security;
+revoke all on public.user_settings from anon, authenticated;
+
+create or replace function public.get_my_settings()
+returns jsonb language plpgsql security definer set search_path = public, auth
+as $$
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  return (select settings from public.user_settings where user_id = auth.uid());
+end $$;
+
+create or replace function public.save_my_settings(p_settings jsonb)
+returns void language plpgsql security definer set search_path = public, auth
+as $$
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  if p_settings is null or jsonb_typeof(p_settings) <> 'object' then
+    raise exception 'Settings must be a JSON object';
+  end if;
+  insert into public.user_settings(user_id, settings, updated_at)
+  values (auth.uid(), p_settings, now())
+  on conflict (user_id) do update set settings = excluded.settings, updated_at = excluded.updated_at;
+end $$;
+revoke all on function public.get_my_settings(), public.save_my_settings(jsonb) from public, anon;
+grant execute on function public.get_my_settings(), public.save_my_settings(jsonb) to authenticated;
+
 -- Push tokens are private to their owner; server-side notification delivery should use OneSignal REST key.
 create table if not exists public.push_devices (
   id uuid primary key default gen_random_uuid(),
@@ -633,14 +673,16 @@ create or replace function public._require_admin(p_token text default null)
 returns void language plpgsql security definer set search_path = public, auth
 as $$
 begin
-  if lower(coalesce(auth.jwt() ->> 'email', '')) <> 'naushadalam5507@gmail.com' then
+  if lower(coalesce(auth.jwt() ->> 'email', '')) not in
+      ('naushadalam5507@gmail.com', 'noushadalam5507@gmail.com') then
     raise exception 'not authorized';
   end if;
 end $$;
 create or replace function public.verify_admin(p_token text default null)
 returns boolean language sql stable security definer set search_path = public, auth
 as $$
-  select lower(coalesce(auth.jwt() ->> 'email', '')) = 'naushadalam5507@gmail.com'
+  select lower(coalesce(auth.jwt() ->> 'email', '')) in
+    ('naushadalam5507@gmail.com', 'noushadalam5507@gmail.com')
 $$;
 revoke all on function public._require_admin(text) from public, anon;
 revoke all on function public.verify_admin(text) from public, anon;

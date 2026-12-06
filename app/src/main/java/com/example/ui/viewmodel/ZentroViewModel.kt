@@ -21,6 +21,9 @@ import kotlinx.coroutines.launch
 class ZentroViewModel(application: Application) : AndroidViewModel(application) {
 
     private val database = AppDatabase.getDatabase(application)
+    init {
+        SupabaseClient.initialize(application)
+    }
     val repository = ZentroRepository(database.zentroDao())
 
     val speechManager = SpeechRecognitionManager(application)
@@ -171,6 +174,14 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
     fun searchUsers(query: String) = repository.searchUsers(query)
 
     init {
+        viewModelScope.launch {
+            SupabaseClient.restoreSession()
+                .onSuccess { account -> if (account != null) activateGoogleAccount(account) }
+                .onFailure {
+                    SupabaseClient.clearSession()
+                    _authError.value = it.message
+                }
+        }
         agoraManager.selfIdProvider = { _currentUser.value.username }
         adMobManager.onMessage = { msg -> showToast(msg) }
 
@@ -364,26 +375,6 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun watchBlueTickVideo() {
-        viewModelScope.launch {
-            val current = _settingsState.value.blueTickVideosWatched
-            if (current < 2) {
-                val next = current + 1
-                _settingsState.value = _settingsState.value.copy(
-                    blueTickVideosWatched = next,
-                    creatorCoins = _settingsState.value.creatorCoins + 100
-                )
-                if (next >= 2) {
-                    showToast("🎉 बधाई! 2 वीडियो देखे गए — आधिकारिक ब्लू टिक (Official Blue Tick) अनलॉक!")
-                } else {
-                    showToast("▶️ पहला 4K वीडियो देखा गया (1/2)! 1 और वीडियो देखकर ब्लू टिक पाएं।")
-                }
-            } else {
-                showToast("आधिकारिक ब्लू टिक पहले से सक्रिय है!")
-            }
-        }
-    }
-
     fun boostFollowers() = watchRewardedForCoins()
 
     fun boostFreeFireLikes() = watchRewardedForCoins()
@@ -399,10 +390,7 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
     /** No follower or Free Fire like service is connected, so the reward is coins only. */
     private fun watchRewardedForCoins() {
         adMobManager.showRewardedVideoAd { earned ->
-            _settingsState.value = _settingsState.value.copy(
-                creatorCoins = _settingsState.value.creatorCoins + earned
-            )
-            showToast("+$earned coins मिले। Followers/Likes भेजने की सेवा अभी जुड़ी नहीं है।")
+            showToast("विज्ञापन पूरा हुआ। Followers/Likes सेवा उपलब्ध नहीं है।")
         }
     }
 
@@ -441,8 +429,7 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
 
             _settingsState.value = _settingsState.value.copy(
                 dangerousBadgeExpiryTimestamp = newExpiry,
-                dangerousBadgeAdsWatched = newAdsWatched,
-                creatorCoins = _settingsState.value.creatorCoins + earnedCoins
+                dangerousBadgeAdsWatched = newAdsWatched
             )
 
             // Secure server-side Supabase profile synchronization
@@ -589,12 +576,14 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         authPrefs().edit().putString("pkce_verifier", verifier).apply()
+        _isAuthLoading.value = true
         try {
             getApplication<Application>().startActivity(
                 android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url))
                     .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
             )
         } catch (e: android.content.ActivityNotFoundException) {
+            _isAuthLoading.value = false
             _authError.value = "कोई browser नहीं मिला"
         }
     }
@@ -611,25 +600,49 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             _isAuthLoading.value = true
             _authError.value = null
-            SupabaseClient.exchangeCode(code, verifier).onSuccess { account ->
-                val providers = account.optJSONObject("app_metadata")?.optJSONArray("providers")
-                val isGoogle = providers != null && (0 until providers.length()).any { providers.optString(it) == "google" }
-                val name = account.optJSONObject("user_metadata")?.optString("full_name")
-                val user = repository.getOrCreateUser(
-                    account.optString("email"), name,
-                    verified = isGoogle, authId = account.optString("id").ifBlank { null }
-                )
-                _currentUser.value = user
-                _currentScreen.value = "feed"
-                if (user.isVipAdmin) cloud.verifyAndSaveAdminToken("")
-                cloud.refreshNow()
-                showToast(if (user.isVipAdmin) "👑 VIP Admin सत्यापित" else "स्वागत है ${user.fullName}")
-            }.onFailure {
-                _authError.value = it.message
-                showToast("❌ Google Sign-In विफल: ${it.message}")
+            try {
+                SupabaseClient.exchangeCode(code, verifier)
+                    .onSuccess { activateGoogleAccount(it) }
+                    .onFailure {
+                        _authError.value = it.message
+                        showToast("❌ Google Sign-In विफल: ${it.message}")
+                    }
+            } finally {
+                _isAuthLoading.value = false
             }
-            _isAuthLoading.value = false
         }
+    }
+
+    private suspend fun activateGoogleAccount(account: org.json.JSONObject) {
+        val metadata = account.optJSONObject("app_metadata")
+        val providers = metadata?.optJSONArray("providers")
+        val isGoogle = metadata?.optString("provider") == "google" ||
+            (providers != null && (0 until providers.length()).any { providers.optString(it) == "google" })
+        val email = account.optString("email").trim()
+        val authId = account.optString("id").trim()
+        if (!isGoogle || email.isBlank() || authId.isBlank()) {
+            SupabaseClient.clearSession()
+            _authError.value = "Google की verified account details प्राप्त नहीं हुईं।"
+            return
+        }
+        val userMetadata = account.optJSONObject("user_metadata")
+        val name = userMetadata?.optString("full_name")?.ifBlank { userMetadata.optString("name") }
+        val avatar = userMetadata?.optString("avatar_url")?.ifBlank { userMetadata.optString("picture") }.orEmpty()
+        val user = repository.getOrCreateUser(
+            email = email,
+            fullName = name,
+            verified = true,
+            authId = authId,
+            avatarUrl = avatar
+        )
+        _currentUser.value = user
+        _currentScreen.value = "feed"
+        CloudRepository.fetchMySettings()
+            .onSuccess { _settingsState.value = it }
+            .onFailure { showToast("Settings Supabase से लोड नहीं हुईं: ${it.message ?: "अनुरोध विफल"}") }
+        if (user.isVipAdmin) cloud.verifyAdminAuthorization()
+        cloud.refreshNow()
+        showToast(if (user.isVipAdmin) "👑 Supabase Admin सत्यापित" else "स्वागत है ${user.fullName}")
     }
 
     private fun authPrefs() =
@@ -769,18 +782,6 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun loginWithInstagram(handle: String, onSuccess: () -> Unit) {
-        viewModelScope.launch {
-            _isAuthLoading.value = true
-            val cleanHandle = handle.trim().removePrefix("@").ifEmpty { "insta_creator" }
-            val user = repository.getOrCreateUser("$cleanHandle@instagram.zentro", cleanHandle)
-            _currentUser.value = user
-            _isAuthLoading.value = false
-            showToast("📸 Instagram Graph API Verified! Connected as @$cleanHandle")
-            onSuccess()
-        }
-    }
-
     fun resetPasswordWithSecurityAnswer(
         username: String,
         answer: String,
@@ -809,7 +810,7 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
     fun logout() {
         viewModelScope.launch {
             SupabaseClient.clearSession()
-            cloud.forgetAdminToken()
+            cloud.clearAdminAuthorization()
             authPrefs().edit().clear().apply()
             // Drop everything held in memory for the signed-out user
             _settingsState.value = AccountSettingsState()
@@ -1209,17 +1210,10 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
                 val history = repository.getMessagesForSession(session.id).firstOrNull().orEmpty().map {
                     Pair(it.content, it.isFromMe)
                 }
-
-                fun unsendChatMessage(messageId: String) {
-                    viewModelScope.launch {
-                        repository.unsendMessage(messageId)
-                        showToast("संदेश सभी के लिए हटा दिया गया")
-                    }
-                }
                 val result = geminiService.generateChatResponse(userPrompt = text, chatHistory = history)
+                result.onSuccess { repository.sendMessage(session.id, it, isFromMe = false) }
+                    .onFailure { showToast("AI सेवा उपलब्ध नहीं है: ${it.message ?: "अनुरोध विफल"}") }
                 _isGeminiTyping.value = false
-                val reply = result.getOrElse { "✨ Gemini: " + (it.message ?: "सेवा अस्थायी रूप से अनुपलब्ध है।") }
-                repository.sendMessage(session.id, reply, isFromMe = false)
             }
         }
     }
@@ -1230,9 +1224,9 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
             _isGeminiTyping.value = true
             repository.sendMessage(session.id, "✨ [Gemini AI Request]: $prompt", isFromMe = true)
             val result = geminiService.generateChatResponse(userPrompt = prompt)
+            result.onSuccess { repository.sendMessage(session.id, it, isFromMe = false) }
+                .onFailure { showToast("AI सेवा उपलब्ध नहीं है: ${it.message ?: "अनुरोध विफल"}") }
             _isGeminiTyping.value = false
-            val reply = result.getOrElse { "✨ Gemini: " + (it.message ?: "Request failed") }
-            repository.sendMessage(session.id, reply, isFromMe = false)
         }
     }
 
@@ -1293,6 +1287,15 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
         } else {
             speechManager.stopListening()
         }
+        val userId = _currentUser.value.id
+        if (SupabaseClient.currentUserId != userId) {
+            showToast("Settings cloud में save नहीं हुईं: Supabase sign-in आवश्यक है।")
+            return
+        }
+        viewModelScope.launch {
+            CloudRepository.saveMySettings(updated)
+                .onFailure { showToast("Settings Supabase में save नहीं हुईं: ${it.message ?: "अनुरोध विफल"}") }
+        }
     }
 
     // ==============================================================
@@ -1304,7 +1307,7 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
 
     fun isUserAdmin(): Boolean {
         val user = _currentUser.value
-        return user.isVipAdmin
+        return user.isVipAdmin && cloud.adminVerified.value
     }
 
     fun adminBanUser(userId: String, username: String) {
@@ -1323,7 +1326,7 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
 
     fun adminUpdateUserCounts(userId: String, newFaction: Long, newFellows: Long, newFeats: Long) {
         if (!isUserAdmin()) return
-        if (userId == _currentUser.value.id || userId == "vip_admin_naushad") {
+        if (userId == _currentUser.value.id) {
             val updated = _currentUser.value.copy(
                 rawFollowers = newFaction,
                 followersDisplay = User.formatFollowers(newFaction),
@@ -1384,7 +1387,7 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
         _faceSwapState.value = _faceSwapState.value.copy(deviceGalleryPhotos = photos)
     }
 
-    fun proceedToAdGate() {
+    fun showUnavailableFaceSwap() {
         val current = _faceSwapState.value
         if (current.selectedTemplate == null) {
             showToast("कृपया पहले एक वीडियो टेम्पलेट चुनें!")
@@ -1394,96 +1397,12 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
             showToast("कृपया अपना फोटो अपलोड करें या एक सैंपल चेहरा चुनें!")
             return
         }
-        _faceSwapState.value = current.copy(currentStep = FaceSwapStep.WATCH_AD_GATE)
-    }
-
-    /**
-     * AdMob Rewarded Video Ad Workflow:
-     * Video generation is locked behind a Rewarded Ad.
-     * Checks if user fully watched the ad, and only then triggers neural generation!
-     */
-    fun triggerRewardedAdAndGenerateVideo() {
-        val current = _faceSwapState.value
-        if (current.selectedTemplate == null) {
-            showToast("कृपया पहले एक टेम्पलेट चुनें")
-            return
-        }
-        // Open the interactive AdMob Rewarded Video Ad player overlay
-        _faceSwapState.value = current.copy(showAdDialog = true)
-    }
-
-    fun dismissRewardedAdEarly() {
-        _faceSwapState.value = _faceSwapState.value.copy(showAdDialog = false)
-        showToast("⚠️ Ad बंद किया गया: 4K वीडियो रेंडरिंग के लिए विज्ञापन पूरा देखना अनिवार्य है।")
-    }
-
-    fun completeRewardedAdAndStartRender() {
-        val current = _faceSwapState.value
-        val template = current.selectedTemplate ?: return
-
-        // Verify and reward coins through AdMobManager
-        adMobManager.showRewardedVideoAd { earnedCoins ->
-            _faceSwapState.value = _faceSwapState.value.copy(
-                isAdWatched = true,
-                showAdDialog = false,
-                currentStep = FaceSwapStep.PROCESSING,
-                isProcessing = true,
-                processingProgress = 0.05f,
-                processingStage = "Connecting Cloud GPU Tensor Cores..."
-            )
-            showToast("🎁 Rewarded Ad Completed! +$earnedCoins Render Coins. Starting 4K Face-Swap...")
-            startNeuralFaceSwapProcessing(template)
-        }
-    }
-
-    private fun startNeuralFaceSwapProcessing(template: FaceSwapTemplate) {
-        viewModelScope.launch {
-            val stages = listOf(
-                Pair(0.20f, "Scanning 468 3D Facial Landmarks & Symmetry..."),
-                Pair(0.45f, "Aligning Neural Deep Fake Synthesis Mesh to ${template.characterRole}..."),
-                Pair(0.72f, "Blending 4K Skin Shaders & Dynamic Lighting Invariant..."),
-                Pair(0.92f, "Encoding 60FPS Video Stream with Spatial Audio Lip-Sync..."),
-                Pair(1.00f, "4K Neural Face-Swap Video Generated Successfully!")
-            )
-
-            for ((progress, stageText) in stages) {
-                _faceSwapState.value = _faceSwapState.value.copy(
-                    processingProgress = progress,
-                    processingStage = stageText
-                )
-                kotlinx.coroutines.delay(750)
-            }
-
-            val resultVideo = GeneratedFaceSwapVideo(
-                id = "fsv_${System.currentTimeMillis()}",
-                templateId = template.id,
-                templateTitle = template.title,
-                characterRole = template.characterRole,
-                sourcePhotoUri = _faceSwapState.value.selectedUserPhotoUri?.toString(),
-                sampleAvatarRes = _faceSwapState.value.selectedSampleAvatarRes,
-                previewDrawableRes = template.thumbnailDrawableRes,
-                renderCoinsEarned = 50
-            )
-
-            val updatedRecent = listOf(resultVideo) + _faceSwapState.value.recentCreations.take(5)
-
-            _faceSwapState.value = _faceSwapState.value.copy(
-                isProcessing = false,
-                currentStep = FaceSwapStep.RESULT_PREVIEW,
-                generatedVideo = resultVideo,
-                recentCreations = updatedRecent,
-                isDownloaded = false
-            )
-
-            showToast("✨ AI Video Face-Swap पूर्ण हुआ! अपनी 4K वीडियो देखें।")
-        }
+        _faceSwapState.value = current.copy(currentStep = FaceSwapStep.SERVICE_UNAVAILABLE)
+        showToast("Face-swap सेवा configure नहीं है। कोई fake result या reward नहीं बनाया गया।")
     }
 
     fun downloadFaceSwapVideo() {
-        val current = _faceSwapState.value
-        if (current.generatedVideo == null) return
-        _faceSwapState.value = current.copy(isDownloaded = true)
-        showToast("📥 4K Video Saved to Gallery / Movies folder! (Watermark-Free)")
+        showToast("Face-swap सेवा configure नहीं है। डाउनलोड करने के लिए कोई वीडियो उपलब्ध नहीं है।")
     }
 
     fun resetFaceSwapFlow() {
@@ -1505,7 +1424,7 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
         when (current.currentStep) {
             FaceSwapStep.SELECT_TEMPLATE -> navigateTo("feed")
             FaceSwapStep.UPLOAD_PHOTO -> _faceSwapState.value = current.copy(currentStep = FaceSwapStep.SELECT_TEMPLATE)
-            FaceSwapStep.WATCH_AD_GATE -> _faceSwapState.value = current.copy(currentStep = FaceSwapStep.UPLOAD_PHOTO)
+            FaceSwapStep.SERVICE_UNAVAILABLE -> _faceSwapState.value = current.copy(currentStep = FaceSwapStep.UPLOAD_PHOTO)
             FaceSwapStep.PROCESSING -> Unit
             FaceSwapStep.RESULT_PREVIEW -> _faceSwapState.value = current.copy(currentStep = FaceSwapStep.SELECT_TEMPLATE)
         }

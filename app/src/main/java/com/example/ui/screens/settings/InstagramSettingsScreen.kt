@@ -52,16 +52,13 @@ fun InstagramSettingsScreen(
             SettingsSearchItem("प्राइवेट फाइल (Private Vault)", "चैट से स्वतः सेव फोटो-वीडियो • PIN, Pattern, Face, Fingerprint Lock", "Privacy", Icons.Default.FolderSpecial) {
                 showPrivateVaultDialog = true
             },
-            SettingsSearchItem("Password and Security", "2FA Active • Biometric Chat Auth", "Accounts", Icons.Default.Password) {
-                viewModel.showToast("2FA and Biometric Encryption Verified")
+            SettingsSearchItem("Password and Security", "Google account authentication", "Accounts", Icons.Default.Password) {
+                viewModel.showToast("Manage your password and 2-step verification in your Google account.")
             },
             SettingsSearchItem("Sponsored Ad Preferences", "Personalized 4K Studio Ads", "Accounts", Icons.Default.AdsClick) {
                 viewModel.showToast("Advertising Partner: Studio 4K Network")
             },
             SettingsSearchItem("Switch Account / Multi-Profile", "Mobile Number, Google Sign-In, Meta", "Accounts", Icons.Default.SyncAlt, onNavigateToAuth),
-            SettingsSearchItem("Zentro Render Coins Hub", "Coins balance • Watch Rewarded Clips", "Monetization", Icons.Default.MonetizationOn) {
-                viewModel.showToast("Current Coins: ${adState.rewardedCoins}")
-            },
             SettingsSearchItem("Saved", "${settings.savedCount} 4K items saved", "Media", Icons.Default.BookmarkBorder) {
                 viewModel.showToast("Opening Saved 4K Studio Collections")
             },
@@ -104,7 +101,7 @@ fun InstagramSettingsScreen(
             SettingsSearchItem("Family Center", "Supervision and parental screen limits", "Family", Icons.Default.FamilyRestroom) {
                 showFamilyCenterDialog = true
             },
-            SettingsSearchItem("Orders and Payments", "${settings.adPaymentsBalance} • Studio Pro", "Billing", Icons.Default.CreditCard) {
+            SettingsSearchItem("Orders and Payments", "Payment provider not configured", "Billing", Icons.Default.CreditCard) {
                 showPaymentsDialog = true
             },
             SettingsSearchItem("Account Status & Guidelines", "Policy standing • AI Alexa Safety • Strikes", "Safety", Icons.Default.VerifiedUser) {
@@ -336,7 +333,7 @@ fun InstagramSettingsScreen(
 
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Manage your connected experiences across Zentro, Mobile, and Meta.",
+                            text = "Manage your Zentro account. Google Sign-In is the only connected identity provider.",
                             fontSize = 12.sp,
                             color = ZentroTextSecondary,
                             lineHeight = 16.sp
@@ -347,84 +344,23 @@ fun InstagramSettingsScreen(
                         SettingItemRow(
                             icon = Icons.Default.Password,
                             title = "Password and Security",
-                            subtitle = "2FA Active • Biometric Chat Auth",
-                            onClick = { viewModel.showToast("2FA and Biometric Encryption Verified") }
+                            subtitle = "Manage authentication in your Google account",
+                            onClick = { viewModel.showToast("Manage password and 2-step verification in your Google account.") }
                         )
 
                         SettingItemRow(
                             icon = Icons.Default.AdsClick,
                             title = "Sponsored Ad Preferences",
-                            subtitle = "Personalized 4K Studio Ads configured",
-                            onClick = { viewModel.showToast("Advertising Partner: Studio 4K Network") }
+                            subtitle = "No ad preference service is connected",
+                            onClick = { viewModel.showToast("Ad preference controls are not configured.") }
                         )
 
                         SettingItemRow(
                             icon = Icons.Default.SyncAlt,
                             title = "Switch Account / Multi-Profile",
-                            subtitle = "Mobile Number, Google Sign-In, Meta",
+                            subtitle = "Google Sign-In",
                             onClick = onNavigateToAuth
                         )
-                    }
-                }
-            }
-
-            // ZENTRO RENDER COINS HUB (REPLACING ADMOB MANAGER DASHBOARD)
-            item {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    color = ZentroSurfaceVariant,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, ZentroGold.copy(alpha = 0.5f))
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.MonetizationOn, contentDescription = null, tint = ZentroGold)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Zentro Render Coins Hub",
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = ZentroGold
-                                )
-                            }
-                            Text(
-                                text = "${adState.rewardedCoins} Coins",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = ZentroCyan
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Watch a Premium Clip to unlock 4K Faction (+100 Render Coins available)",
-                            fontSize = 11.sp,
-                            color = ZentroTextSecondary
-                        )
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = {
-                                    viewModel.adMobManager.showRewardedVideoAd { earned ->
-                                        viewModel.showToast("Watched Premium Clip! +$earned Render Coins")
-                                    }
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("show_rewarded_ad_button"),
-                                shape = RoundedCornerShape(8.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = ZentroGold)
-                            ) {
-                                Text("Premium Clip", fontSize = 11.sp, color = Color.Black, fontWeight = FontWeight.Bold)
-                            }
-                        }
                     }
                 }
             }
@@ -821,7 +757,7 @@ fun InstagramSettingsScreen(
                         SettingItemRow(
                             icon = Icons.Default.CreditCard,
                             title = "Orders and Payments / Ad Payments",
-                            subtitle = "${settings.adPaymentsBalance} • Studio Pro Subscribed",
+                            subtitle = "Payment provider is not configured",
                             onClick = { showPaymentsDialog = true }
                         )
                         HorizontalDivider(color = ZentroDivider)
@@ -1062,19 +998,11 @@ fun InstagramSettingsScreen(
             title = { Text("Orders & Ad Payments", color = Color.White, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Active Balance: ${settings.adPaymentsBalance}", color = ZentroCyan, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    Text("High-yield creator monetization active with 100% fill rate.", color = Color(0xFF9EA7C4), fontSize = 11.sp)
-                    Button(
-                        onClick = {
-                            viewModel.updateSettings { it.copy(adPaymentsBalance = "$200.00 Credit") }
-                            viewModel.showToast("Added $50.00 Creator Credit!")
-                            showPaymentsDialog = false
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFD700)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("+ Add $50.00 Studio Credit", color = Color.Black, fontWeight = FontWeight.Bold)
-                    }
+                    Text(
+                        "Payments, subscriptions, creator earnings, gifts and withdrawals are unavailable until a real payment gateway and verified server webhook are configured.",
+                        color = Color(0xFF9EA7C4),
+                        fontSize = 12.sp
+                    )
                 }
             },
             confirmButton = {

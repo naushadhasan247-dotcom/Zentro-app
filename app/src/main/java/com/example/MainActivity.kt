@@ -251,8 +251,7 @@ class MainActivity : ComponentActivity() {
                                 onBack = { viewModel.navigateTo("profile") }
                             )
                             "auth" -> AuthScreen(
-                                viewModel = viewModel,
-                                onAuthSuccess = { viewModel.navigateTo("feed") }
+                                viewModel = viewModel
                             )
                             "call" -> Agora4KCallScreen(
                                 viewModel = viewModel,
