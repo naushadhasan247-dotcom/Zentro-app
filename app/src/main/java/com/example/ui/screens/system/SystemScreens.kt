@@ -31,9 +31,9 @@ fun SystemGateHost(gate: AppGate, cloud: CloudController) {
     val ctx = LocalContext.current
     when (gate) {
         AppGate.FORCE_UPDATE -> GateLayout(
-            icon = Icons.Default.SystemUpdate, tint = ZentroCyan, title = "अपडेट ज़रूरी है",
-            message = cfg?.updateMessage.orEmpty().ifBlank { "ऐप का नया वर्ज़न आ गया है। जारी रखने के लिए अपडेट करें।" },
-            footer = "आपका वर्ज़न: ${cloud.myVersionCode}  •  नया वर्ज़न: ${cfg?.latestVersionCode ?: "-"}"
+            icon = Icons.Default.SystemUpdate, tint = ZentroCyan, title = "Update required",
+            message = cfg?.updateMessage.orEmpty().ifBlank { "A new version is available. Update to continue." },
+            footer = "Installed: ${cloud.myVersionCode} • Minimum required: ${cfg?.minRequiredVersion ?: "-"}"
         ) {
             Button(
                 onClick = {
@@ -45,13 +45,13 @@ fun SystemGateHost(gate: AppGate, cloud: CloudController) {
                 modifier = Modifier.fillMaxWidth().height(50.dp),
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = ZentroCyan, contentColor = Color.Black)
-            ) { Icon(Icons.Default.Download, null); Spacer(Modifier.width(8.dp)); Text("अभी अपडेट करें", fontWeight = FontWeight.Bold) }
+            ) { Icon(Icons.Default.Download, null); Spacer(Modifier.width(8.dp)); Text("Update Now", fontWeight = FontWeight.Bold) }
         }
 
         AppGate.BANNED -> GateLayout(
-            icon = Icons.Default.Block, tint = ZentroNeonPink, title = "अकाउंट ब्लॉक है",
-            message = "आपका अकाउंट/डिवाइस इस ऐप से ब्लॉक कर दिया गया है." +
-                    (cloud.banReason.takeIf { it.isNotBlank() && it != "Banned" }?.let { "\nकारण: $it" } ?: ""),
+            icon = Icons.Default.Block, tint = ZentroNeonPink, title = "Account restricted",
+            message = "This account or device is restricted from using the app." +
+                    (cloud.banReason.takeIf { it.isNotBlank() && it != "Banned" }?.let { "\nReason: $it" } ?: ""),
             footer = ""
         ) {}
 
@@ -64,12 +64,12 @@ fun SystemGateHost(gate: AppGate, cloud: CloudController) {
 private fun MaintenanceScreen(message: String, cloud: CloudController) {
     GateLayout(
         icon = Icons.Default.Build, tint = ZentroGold, title = "Maintenance",
-        message = message.ifBlank { "ऐप पर मेंटेनेंस चल रहा है। कृपया कुछ देर बाद आएँ।" },
+        message = message.ifBlank { "The app is under maintenance. Please try again later." },
         footer = "",
         iconModifier = Modifier
     ) {
         OutlinedButton(onClick = { cloud.refreshNow() }, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)) {
-            Text("दोबारा जाँचें", color = Color.White)
+            Text("Check again", color = Color.White)
         }
     }
 }
@@ -104,7 +104,7 @@ fun BroadcastDialogHost(cloud: CloudController) {
             icon = { Icon(Icons.Default.Campaign, null, tint = ZentroGold) },
             title = { Text(it.title) },
             text = { Text(it.message) },
-            confirmButton = { TextButton(onClick = { cloud.markBroadcastSeen() }) { Text("ठीक है") } }
+            confirmButton = { TextButton(onClick = { cloud.markBroadcastSeen() }) { Text("OK") } }
         )
     }
 }
