@@ -103,10 +103,8 @@ class MainActivity : ComponentActivity() {
 
                 val currentScreen by viewModel.currentScreen.collectAsState()
                 val callState by viewModel.callManager.callState.collectAsState()
-                val snackbarMessage by viewModel.snackbarMessage.collectAsState()
                 val activeSession by viewModel.activeChatSession.collectAsState()
 
-                val snackbarHostState = remember { SnackbarHostState() }
 
                 // Request Camera, Audio & Media Images Permissions (User requirement: Camera, Record Audio, Media Images)
                 val permissionLauncher = rememberLauncherForActivityResult(
@@ -138,14 +136,6 @@ class MainActivity : ComponentActivity() {
                     permissionLauncher.launch(permissionsList.toTypedArray())
                 }
 
-                // Show Snackbar toasts
-                LaunchedEffect(snackbarMessage) {
-                    snackbarMessage?.let { msg ->
-                        snackbarHostState.showSnackbar(msg)
-                        viewModel.clearToast()
-                    }
-                }
-
                 // BackHandler
                 BackHandler(enabled = currentScreen != "feed") {
                     when (currentScreen) {
@@ -175,7 +165,6 @@ class MainActivity : ComponentActivity() {
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
                     containerColor = MaterialTheme.colorScheme.background,
-                    snackbarHost = { SnackbarHost(snackbarHostState) },
                     bottomBar = {
                         // Hide bottom bar in auth, camera, in-call, chat detail, faceswap
                         if (currentScreen in listOf("feed", "search", "reels", "chats", "profile")) {
@@ -226,7 +215,8 @@ class MainActivity : ComponentActivity() {
                             )
                             "camera_story" -> CameraStudioScreen(
                                 viewModel = viewModel,
-                                onBack = { viewModel.navigateTo("feed") }
+                                onBack = { viewModel.navigateTo("feed") },
+                                isStory = true
                             )
                             "chats" -> ChatListScreen(
                                 viewModel = viewModel,
