@@ -32,6 +32,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.platform.LocalContext
+import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
 import com.example.ui.components.GoldVip3DBadge
 import com.example.ui.components.VipVerifiedBadge
 import com.example.ui.theme.*
@@ -56,6 +61,7 @@ data class FeedStory(
     val id: String,
     val username: String,
     val avatarUrl: String,
+    val mediaUrl: String = ""
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -67,16 +73,47 @@ fun FeedScreen(
 ) {
     val currentUser by viewModel.currentUser.collectAsState()
     val isUserAdmin = viewModel.isUserAdmin()
+    val remoteStories by viewModel.remoteStories.collectAsState()
+    val remotePosts by viewModel.remotePosts.collectAsState()
+    val allUsers by viewModel.allUsers.collectAsState()
+    var activeStoryUrl by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(currentUser.id) { while (true) { viewModel.refreshRemoteStories(); viewModel.refreshRemotePosts(); kotlinx.coroutines.delay(60_000) } }
 
-    // Posts are user-created previews only; no sample feed content is seeded.
-    val postsList = remember {
-        mutableStateListOf<FeatPost>()
+    val postsList = remember { mutableStateListOf<FeatPost>() }
+    LaunchedEffect(remotePosts, allUsers) {
+        postsList.clear()
+        remotePosts.forEach { remote ->
+            val author = allUsers.firstOrNull { it.id == remote.userId }
+            postsList.add(FeatPost(
+                id = remote.id, authorName = author?.fullName?.ifBlank { "Nestroflox user" } ?: "Nestroflox user",
+                authorHandle = author?.username.orEmpty(), timeAgo = "Recently", avatarUrl = author?.avatarUrl.orEmpty(),
+                mediaRes = com.example.R.drawable.ic_zentro_logo, caption = remote.caption, likesCount = 0L,
+                isVip = author?.isGoldVip == true, mediaUrl = remote.mediaUrl
+            ))
+        }
     }
 
     // The story tray uses the signed-in Google profile, not a sample avatar.
-    val stories = remember(currentUser.id, currentUser.username, currentUser.avatarUrl) {
-        listOf(
-            FeedStory("self", currentUser.username, currentUser.avatarUrl)
+    val stories = remember(currentUser.id, currentUser.username, currentUser.avatarUrl, remoteStories, allUsers) {
+        listOf(FeedStory("self", currentUser.username, currentUser.avatarUrl)) +
+            remoteStories.filter { it.userId != currentUser.id }.distinctBy { it.userId }.map { remote ->
+                val author = allUsers.firstOrNull { it.id == remote.userId }
+                FeedStory(remote.userId, author?.let { it.username.ifBlank { it.fullName } } ?: "Nestroflox user", author?.avatarUrl.orEmpty(), remote.mediaUrl)
+            }
+    }
+    activeStoryUrl?.let { url ->
+        val context = LocalContext.current
+        val isVideoStory = url.substringBefore('?').substringAfterLast('.', "").lowercase() in listOf("mp4", "mov", "webm")
+        val player = remember(url) { if (isVideoStory) ExoPlayer.Builder(context).build().apply { setMediaItem(MediaItem.fromUri(url)); prepare(); playWhenReady = true } else null }
+        DisposableEffect(player) { onDispose { player?.release() } }
+        AlertDialog(
+            onDismissRequest = { activeStoryUrl = null },
+            confirmButton = { TextButton(onClick = { activeStoryUrl = null }) { Text("Close") } },
+            text = {
+                if (isVideoStory && player != null) {
+                    AndroidView(factory = { PlayerView(it).apply { this.player = player; useController = true } }, modifier = Modifier.fillMaxWidth().height(420.dp))
+                } else AsyncImage(model = url, contentDescription = "Story", modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp, max = 520.dp), contentScale = ContentScale.Fit)
+            }
         )
     }
 
@@ -225,7 +262,7 @@ fun FeedScreen(
                             modifier = Modifier
                                 .clickable {
                                     if (isSelf) onAddStory()
-                                    else viewModel.showToast("Viewing story by @${story.username}")
+                                    else activeStoryUrl = story.mediaUrl
                                 }
                         ) {
                             Box(
@@ -346,7 +383,7 @@ fun FeedScreen(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "There are no posts to show yet. Public feed publishing is not configured; you can create a local preview.",
+                            text = "There are no posts yet. Share a photo to start your feed.",
                             color = ZentroTextSecondary,
                             fontSize = 12.sp,
                             textAlign = TextAlign.Center
@@ -359,7 +396,7 @@ fun FeedScreen(
                         ) {
                             Icon(Icons.Default.Add, contentDescription = null)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Create a post preview")
+                            Text("Create a post")
                         }
                     }
                 }
@@ -637,12 +674,12 @@ fun FeedScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            if (newPostImageUri == null) "📷 गैलरी से फोटो चुनें" else "✅ फोटो चुनी गई (बदलने के लिए टैप करें)",
+                            if (newPostImageUri == null) "Choose a photo from gallery" else "Photo selected (tap to change)",
                             color = Color.White
                         )
                     }
                     if (isPostPublishing) {
-                        Text("☁️ अपलोड हो रहा है...", fontSize = 11.5.sp, color = Color(0xFF00E5FF))
+                        Text("Uploading...", fontSize = 11.5.sp, color = Color(0xFF00E5FF))
                     }
                     OutlinedTextField(
                         value = newPostCaption,
@@ -669,43 +706,16 @@ fun FeedScreen(
                             val caption = newPostCaption.trim()
                             val picked = newPostImageUri
                             if (picked == null) {
-                                viewModel.showToast("पोस्ट बनाने के लिए पहले एक फोटो चुनें।")
+                                viewModel.showToast("Choose a photo before creating a post.")
                             } else {
-                                fun publish(mediaUrl: String) {
-                                    postsList.add(
-                                        0,
-                                        FeatPost(
-                                            id = "p_${System.currentTimeMillis()}",
-                                            authorName = currentUser.fullName,
-                                            authorHandle = currentUser.username,
-                                            timeAgo = "Preview only",
-                                            avatarUrl = currentUser.avatarUrl,
-                                            mediaRes = com.example.R.drawable.ic_zentro_logo,
-                                            caption = caption,
-                                            likesCount = 0L,
-                                            isVip = isUserAdmin,
-                                            mediaUrl = mediaUrl
-                                        )
-                                    )
-                                    newPostCaption = ""
-                                    newPostImageUri = null
+                                isPostPublishing = true
+                                viewModel.publishPost(picked, caption) { success ->
                                     isPostPublishing = false
-                                    showCreatePostDialog = false
-                                }
-                                if (!viewModel.cloudinary.isConfigured) {
-                                    publish(picked.toString())
-                                    viewModel.showToast("यह पोस्ट केवल इस ऐप session में उपलब्ध है; online feed sync configure नहीं है।")
-                                } else {
-                                    isPostPublishing = true
-                                    viewModel.uploadToCloudinary(picked, "zentro/posts") { result ->
-                                        result.onSuccess {
-                                            publish(it.secureUrl)
-                                            viewModel.showToast("फोटो upload हुई; public feed sync अभी configure नहीं है।")
-                                        }.onFailure {
-                                            isPostPublishing = false
-                                            viewModel.showToast("❌ अपलोड नहीं हो पाया। इंटरनेट जाँचकर फिर कोशिश करें।")
-                                        }
-                                    }
+                                    if (success) {
+                                        newPostCaption = ""
+                                        newPostImageUri = null
+                                        showCreatePostDialog = false
+                                    } else viewModel.showToast("Unable to publish. Check your sign-in and upload settings.")
                                 }
                             }
                         } else {
@@ -714,7 +724,7 @@ fun FeedScreen(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                 ) {
-                    Text("Add preview", color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold)
+                    Text("Publish post", color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -738,7 +748,7 @@ fun FeedScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(
                         onClick = {
-                            viewModel.showToast("A public link is unavailable because this is a local preview.")
+                            viewModel.showToast("Post sharing is not available yet.")
                             showPostMenuDialog = null
                         },
                         modifier = Modifier.fillMaxWidth()
