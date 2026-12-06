@@ -874,13 +874,16 @@ create or replace function public.is_call_room_member(p_room_id uuid)
 returns boolean language sql stable security definer
 set search_path = public, auth set row_security = off
 as $$
-  select auth.uid() is not null and exists (
-    select 1 from public.call_rooms
-    where id = p_room_id
-      and auth.uid() in (participant_low, participant_high)
-      and public.are_mutual_followers(
-        case when auth.uid() = participant_low then participant_high else participant_low end
-      )
+  select auth.uid() is not null and (
+    exists (
+      select 1 from public.call_rooms
+      where id = p_room_id
+        and auth.uid() in (participant_low, participant_high)
+        and public.are_mutual_followers(
+          case when auth.uid() = participant_low then participant_high else participant_low end
+        )
+    )
+    or public.is_call_session_member(p_room_id)
   )
 $$;
 revoke all on function public.is_call_room_member(uuid) from public, anon;
@@ -917,17 +920,173 @@ end $$;
 revoke all on function public.ensure_call_room(uuid) from public, anon;
 grant execute on function public.ensure_call_room(uuid) to authenticated;
 
+create table if not exists public.call_sessions (
+  id uuid primary key default gen_random_uuid(),
+  created_by uuid not null references auth.users(id) on delete cascade,
+  call_type text not null check (call_type in ('audio', 'video')),
+  status text not null default 'ringing'
+    check (status in ('ringing', 'active', 'ended', 'rejected', 'busy', 'canceled', 'missed')),
+  created_at timestamptz not null default now(),
+  answered_at timestamptz,
+  ended_at timestamptz
+);
+create index if not exists call_sessions_status_idx on public.call_sessions(status, created_at desc);
+
+create table if not exists public.call_participants (
+  call_id uuid not null references public.call_sessions(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  role text not null check (role in ('caller', 'invitee')),
+  status text not null default 'ringing'
+    check (status in ('ringing', 'accepted', 'rejected', 'busy', 'left')),
+  joined_at timestamptz,
+  primary key (call_id, user_id)
+);
+create index if not exists call_participants_user_status_idx on public.call_participants(user_id, status);
+alter table public.call_sessions enable row level security;
+alter table public.call_participants enable row level security;
+revoke all on public.call_sessions, public.call_participants from public, anon, authenticated;
+
+create or replace function public.is_call_session_member(p_call_id uuid)
+returns boolean language sql stable security definer
+set search_path = public, auth set row_security = off
+as $$
+  select auth.uid() is not null and exists (
+    select 1 from public.call_participants p
+    where p.call_id = p_call_id and p.user_id = auth.uid()
+  )
+$$;
+revoke all on function public.is_call_session_member(uuid) from public, anon;
+grant execute on function public.is_call_session_member(uuid) to authenticated;
+drop policy if exists "participants read own call sessions" on public.call_sessions;
+create policy "participants read own call sessions" on public.call_sessions
+  for select to authenticated using (public.is_call_session_member(id));
+drop policy if exists "participants read call members" on public.call_participants;
+create policy "participants read call members" on public.call_participants
+  for select to authenticated using (public.is_call_session_member(call_id));
+grant select on public.call_sessions, public.call_participants to authenticated;
+
+create or replace function public.create_call_session(p_target_ids uuid[], p_call_type text)
+returns uuid language plpgsql security definer
+set search_path = public, auth set row_security = off
+as $$
+declare
+  v_call_id uuid;
+  v_target uuid;
+  v_ids uuid[];
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  if p_call_type not in ('audio', 'video') then raise exception 'Invalid call type'; end if;
+  if p_target_ids is null or cardinality(p_target_ids) < 1 or cardinality(p_target_ids) > 7 then
+    raise exception 'Calls support one to seven invited participants';
+  end if;
+  select array_agg(distinct target_id) into v_ids
+    from unnest(p_target_ids) as target_id
+    where target_id is not null and target_id <> auth.uid();
+  if cardinality(v_ids) is null or cardinality(v_ids) <> cardinality(p_target_ids) then
+    raise exception 'Invalid or duplicate call participant';
+  end if;
+  foreach v_target in array v_ids loop
+    if not public.are_mutual_followers(v_target) then
+      raise exception 'Calls require mutual follows with every participant';
+    end if;
+  end loop;
+  if exists (
+    select 1 from public.call_participants p
+    join public.call_sessions s on s.id = p.call_id
+    where p.user_id = any(array_append(v_ids, auth.uid()))
+      and p.status in ('ringing', 'accepted')
+      and s.status in ('ringing', 'active')
+  ) then raise exception 'A participant is already in a call'; end if;
+
+  insert into public.call_sessions(created_by, call_type)
+    values (auth.uid(), p_call_type) returning id into v_call_id;
+  insert into public.call_participants(call_id, user_id, role, status, joined_at)
+    values (v_call_id, auth.uid(), 'caller', 'accepted', now());
+  insert into public.call_participants(call_id, user_id, role)
+    select v_call_id, target_id, 'invitee' from unnest(v_ids) as target_id;
+  return v_call_id;
+end $$;
+revoke all on function public.create_call_session(uuid[], text) from public, anon;
+grant execute on function public.create_call_session(uuid[], text) to authenticated;
+
+create or replace function public.respond_to_call_session(p_call_id uuid, p_action text)
+returns text language plpgsql security definer
+set search_path = public, auth set row_security = off
+as $$
+declare
+  v_call public.call_sessions;
+  v_participant public.call_participants;
+  v_pending int;
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  if p_action not in ('accept', 'reject', 'busy', 'cancel', 'end', 'leave') then
+    raise exception 'Invalid call action';
+  end if;
+  select * into v_call from public.call_sessions where id = p_call_id for update;
+  if not found then raise exception 'Call not found'; end if;
+  select * into v_participant from public.call_participants
+    where call_id = p_call_id and user_id = auth.uid() for update;
+  if not found then raise exception 'Not a call participant'; end if;
+
+  if p_action = 'cancel' then
+    if v_call.created_by <> auth.uid() or v_call.status <> 'ringing' then
+      raise exception 'Only the caller can cancel a ringing call';
+    end if;
+    update public.call_sessions set status = 'canceled', ended_at = now() where id = p_call_id;
+  elsif p_action = 'accept' then
+    if v_participant.status <> 'ringing' or v_call.status <> 'ringing' then
+      raise exception 'Call is no longer available';
+    end if;
+    update public.call_participants set status = 'accepted', joined_at = now()
+      where call_id = p_call_id and user_id = auth.uid();
+    update public.call_sessions set status = 'active', answered_at = coalesce(answered_at, now())
+      where id = p_call_id;
+  elsif p_action in ('reject', 'busy') then
+    if v_participant.status <> 'ringing' or v_call.status <> 'ringing' then
+      raise exception 'Call is no longer ringing';
+    end if;
+    update public.call_participants set status = p_action
+      where call_id = p_call_id and user_id = auth.uid();
+    select count(*) into v_pending from public.call_participants
+      where call_id = p_call_id and role = 'invitee' and status = 'ringing';
+    if v_pending = 0 then
+      update public.call_sessions set status = p_action, ended_at = now()
+        where id = p_call_id and status = 'ringing';
+    end if;
+  else
+    if v_participant.status <> 'accepted' then raise exception 'Call is not active for this participant'; end if;
+    update public.call_participants set status = 'left'
+      where call_id = p_call_id and user_id = auth.uid();
+    if not exists (select 1 from public.call_participants where call_id = p_call_id and status = 'accepted') then
+      update public.call_sessions set status = 'ended', ended_at = now() where id = p_call_id;
+    end if;
+  end if;
+  return (select status from public.call_sessions where id = p_call_id);
+end $$;
+revoke all on function public.respond_to_call_session(uuid, text) from public, anon;
+grant execute on function public.respond_to_call_session(uuid, text) to authenticated;
+
 create or replace function public.is_current_user_call_channel()
 returns boolean language sql stable security definer
 set search_path = public, auth, realtime set row_security = off
 as $$
-  select auth.uid() is not null and exists (
-    select 1 from public.call_rooms r
-    where realtime.topic() = 'call_' || r.id::text
-      and auth.uid() in (r.participant_low, r.participant_high)
-      and public.are_mutual_followers(
-        case when auth.uid() = r.participant_low then r.participant_high else r.participant_low end
-      )
+  select auth.uid() is not null and (
+    exists (
+      select 1 from public.call_rooms r
+      where realtime.topic() = 'call_' || r.id::text
+        and auth.uid() in (r.participant_low, r.participant_high)
+        and public.are_mutual_followers(
+          case when auth.uid() = r.participant_low then r.participant_high else r.participant_low end
+        )
+    )
+    or exists (
+      select 1 from public.call_participants p
+      join public.call_sessions s on s.id = p.call_id
+      where realtime.topic() = 'call_' || s.id::text
+        and p.user_id = auth.uid()
+        and p.status in ('ringing', 'accepted')
+        and s.status in ('ringing', 'active')
+    )
   )
 $$;
 revoke all on function public.is_current_user_call_channel() from public, anon;
@@ -978,3 +1137,26 @@ end
 $$;
 revoke all on function public.admin_update_calling_config(text, text, text) from public, anon;
 grant execute on function public.admin_update_calling_config(text, text, text) to authenticated;
+
+create table if not exists public.fcm_devices (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  fcm_token text not null unique,
+  updated_at timestamptz not null default now()
+);
+alter table public.fcm_devices enable row level security;
+drop policy if exists "users manage own FCM devices" on public.fcm_devices;
+create policy "users manage own FCM devices" on public.fcm_devices
+  for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+grant select, insert, update, delete on public.fcm_devices to authenticated;
+
+do $$ begin
+  alter publication supabase_realtime add table public.call_sessions;
+exception when duplicate_object then null;
+when undefined_object then raise notice 'Realtime publication is unavailable';
+end $$;
+do $$ begin
+  alter publication supabase_realtime add table public.call_participants;
+exception when duplicate_object then null;
+when undefined_object then raise notice 'Realtime publication is unavailable';
+end $$;

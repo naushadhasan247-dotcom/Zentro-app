@@ -57,6 +57,10 @@ android {
     val envUnityGameId = env("UNITY_GAME_ID")
     val envUnityRewarded = env("UNITY_REWARDED_PLACEMENT")
     val envUnityInterstitial = env("UNITY_INTERSTITIAL_PLACEMENT")
+    val envFirebaseApiKey = env("FIREBASE_API_KEY")
+    val envFirebaseApplicationId = env("FIREBASE_APPLICATION_ID")
+    val envFirebaseProjectId = env("FIREBASE_PROJECT_ID")
+    val envFirebaseSenderId = env("FIREBASE_SENDER_ID")
 
     // Version code used by the Force Update check. GitHub Actions passes the run number; local builds use 1.
     versionCode = env("APP_VERSION_CODE", "1").toIntOrNull() ?: 1
@@ -81,6 +85,10 @@ android {
     buildConfigField("String", "UNITY_GAME_ID", javaString(envUnityGameId))
     buildConfigField("String", "UNITY_REWARDED_PLACEMENT", javaString(envUnityRewarded))
     buildConfigField("String", "UNITY_INTERSTITIAL_PLACEMENT", javaString(envUnityInterstitial))
+    buildConfigField("String", "FIREBASE_API_KEY", javaString(envFirebaseApiKey))
+    buildConfigField("String", "FIREBASE_APPLICATION_ID", javaString(envFirebaseApplicationId))
+    buildConfigField("String", "FIREBASE_PROJECT_ID", javaString(envFirebaseProjectId))
+    buildConfigField("String", "FIREBASE_SENDER_ID", javaString(envFirebaseSenderId))
 
     resValue("string", "admob_app_id", envAdMobAppId)
     resValue("string", "admob_rewarded_unit_id", envAdMobRewarded)
@@ -143,7 +151,8 @@ secrets {
     "INSTA", "ADS_TEST_MODE", "ADMOB_APP_ID", "ADMOB_REWARDED_UNIT_ID",
     "ADMOB_INTERSTITIAL_UNIT_ID", "CLOUDINARY_CLOUD_NAME", "CLOUDINARY_UPLOAD_PRESET",
     "STARTIO_APP_ID", "UNITY_GAME_ID", "UNITY_REWARDED_PLACEMENT",
-    "UNITY_INTERSTITIAL_PLACEMENT"
+    "UNITY_INTERSTITIAL_PLACEMENT", "FIREBASE_API_KEY", "FIREBASE_APPLICATION_ID",
+    "FIREBASE_PROJECT_ID", "FIREBASE_SENDER_ID"
   ).forEach { ignoreList.add(it) }
 }
 
@@ -185,6 +194,7 @@ dependencies {
   implementation("com.google.android.gms:play-services-ads:25.4.0")
   implementation("com.startapp:inapp-sdk:5.4.0")
   implementation("com.unity3d.ads:unity-ads:4.19.0")
+  implementation("com.google.firebase:firebase-messaging:24.1.2")
   // implementation(libs.play.services.location)
   implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)
