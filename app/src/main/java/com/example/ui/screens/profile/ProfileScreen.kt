@@ -21,6 +21,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import android.content.Intent
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -66,6 +68,7 @@ fun ProfileScreen(
     }
     val settings by viewModel.settingsState.collectAsState()
     val clipboardManager = LocalClipboardManager.current
+    val context = LocalContext.current
 
     val freeFireUidState by viewModel.freeFireUid.collectAsState()
     var gamingUid by remember(freeFireUidState) { mutableStateOf(freeFireUidState) }
@@ -200,6 +203,17 @@ fun ProfileScreen(
                         tint = Color(0xFF00E5FF),
                         modifier = Modifier.size(19.dp)
                     )
+                }
+
+                IconButton(
+                    onClick = {
+                        val shareText = "Check out my Nestroflox profile: @${currentUser.username}"
+                        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, shareText)
+                        context.startActivity(Intent.createChooser(send, "Share profile"))
+                    },
+                    modifier = Modifier.size(32.dp).testTag("share_profile_button")
+                ) {
+                    Icon(Icons.Default.Share, contentDescription = "Share profile", tint = Color(0xFFFF4DB8), modifier = Modifier.size(18.dp))
                 }
 
                 IconButton(
@@ -386,7 +400,7 @@ fun ProfileScreen(
                         ) {
                             // Column 1: Feats
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(24.dp),
                                 color = Color(0x35140828),
                                 border = androidx.compose.foundation.BorderStroke(
                                     1.2.dp,
@@ -398,7 +412,7 @@ fun ProfileScreen(
                                 }
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     Text(
@@ -416,9 +430,9 @@ fun ProfileScreen(
                                 }
                             }
 
-                            // Column 2: Faction
+                            // Followers bubble
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(24.dp),
                                 color = Color(0x35140828),
                                 border = androidx.compose.foundation.BorderStroke(
                                     1.2.dp,
@@ -429,11 +443,11 @@ fun ProfileScreen(
                                         scaleX = auraEnergyScale
                                         scaleY = auraEnergyScale
                                     }
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(RoundedCornerShape(24.dp))
                                     .clickable { followListMode = "followers" }
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     Text(
@@ -443,7 +457,7 @@ fun ProfileScreen(
                                         style = androidx.compose.ui.text.TextStyle(brush = dangerousNeonBrush)
                                     )
                                     Text(
-                                        text = "Faction",
+                                        text = "Followers",
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         style = androidx.compose.ui.text.TextStyle(brush = dangerousNeonBrush)
@@ -451,9 +465,9 @@ fun ProfileScreen(
                                 }
                             }
 
-                            // Column 3: Fellows
+                            // Following bubble
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(24.dp),
                                 color = Color(0x35140828),
                                 border = androidx.compose.foundation.BorderStroke(
                                     1.2.dp,
@@ -464,11 +478,11 @@ fun ProfileScreen(
                                         scaleX = auraEnergyScale
                                         scaleY = auraEnergyScale
                                     }
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(RoundedCornerShape(24.dp))
                                     .clickable { followListMode = "following" }
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     Text(
@@ -478,7 +492,7 @@ fun ProfileScreen(
                                         style = androidx.compose.ui.text.TextStyle(brush = dangerousNeonBrush)
                                     )
                                     Text(
-                                        text = "Fellows",
+                                        text = "Following",
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         style = androidx.compose.ui.text.TextStyle(brush = dangerousNeonBrush)
@@ -694,7 +708,7 @@ fun ProfileScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "ब्लू टिक वेरिफिकेशन (Official Blue Tick)",
+                                    text = "Blue Tick Verification",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
@@ -726,9 +740,9 @@ fun ProfileScreen(
 
                         Text(
                             text = if (currentUser.isVerified) {
-                                "यह verification status Supabase से मिला है।"
+                                "This verification status is confirmed by Nestroflox."
                             } else {
-                                "Verification requests अभी backend में configure नहीं हैं। Ad views केवल इस device पर progress गिनते हैं; वे verification नहीं देते।"
+                                "Verification requests are currently unavailable. Ad views only track local progress and do not grant verification."
                             },
                             fontSize = 10.sp,
                             color = Color(0xFF9EA7C4),
@@ -770,7 +784,7 @@ fun ProfileScreen(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = if (currentUser.isVerified) "Verified by Zentro" else "Watch completed ad • progress $blueTickAdProgress",
+                                        text = if (currentUser.isVerified) "Verified by Nestroflox" else "Watch completed ad • progress $blueTickAdProgress",
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = Color.White
@@ -807,7 +821,7 @@ fun ProfileScreen(
                             Spacer(modifier = Modifier.width(10.dp))
                             Column {
                                 Text(
-                                    text = "Google Sign-In / खाता",
+                                    text = "Google Sign-In / Account",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
@@ -824,11 +838,11 @@ fun ProfileScreen(
                             shape = RoundedCornerShape(14.dp),
                             color = Color.White,
                             modifier = Modifier.clickable {
-                                viewModel.showToast("Google खाता पहले से कनेक्टेड है")
+                                viewModel.showToast("Google account is already connected")
                             }
                         ) {
                             Text(
-                                text = "साइन इन ↗",
+                                text = "Sign in ↗",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.Black,
@@ -875,7 +889,7 @@ fun ProfileScreen(
                             Column {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        text = "Truecaller खाता",
+                                        text = "Truecaller Account",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = Color.White
@@ -895,7 +909,7 @@ fun ProfileScreen(
                                 }
 
                                 Text(
-                                    text = "${settings.truecallerHandle} • असली फ़ॉलोअर्स",
+                                    text = "${settings.truecallerHandle} • real followers",
                                     fontSize = 10.sp,
                                     color = Color(0xFF9EA7C4)
                                 )
@@ -907,11 +921,11 @@ fun ProfileScreen(
                                 shape = RoundedCornerShape(12.dp),
                                 color = Color(0xFF1E2848),
                                 modifier = Modifier.clickable {
-                                    viewModel.showToast("Truecaller फ़ॉलोअर्स सफलतापूर्वक सिंक हुए!")
+                                    viewModel.showToast("Truecaller followers synced successfully!")
                                 }
                             ) {
                                 Text(
-                                    text = "🔄 सिंक",
+                                    text = "🔄 Sync",
                                     fontSize = 10.sp,
                                     color = Color(0xFF00E5FF),
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -926,7 +940,7 @@ fun ProfileScreen(
                                 }
                             ) {
                                 Text(
-                                    text = "लॉगिन करें",
+                                    text = "Sign in",
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White,
@@ -1052,7 +1066,7 @@ fun ProfileScreen(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "गेमिंग यूआईडी (Free Fire UID Hub)",
+                                    text = "Gaming UID (Free Fire UID Hub)",
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
@@ -1136,7 +1150,7 @@ fun ProfileScreen(
                                         IconButton(
                                             onClick = {
                                                 clipboardManager.setText(AnnotatedString(gamingUid))
-                                                viewModel.showToast("📋 Free Fire UID कॉपी किया गया: $gamingUid")
+                                                viewModel.showToast("📋 Free Fire UID copied: $gamingUid")
                                             },
                                             modifier = Modifier.size(32.dp)
                                         ) {
@@ -1412,7 +1426,7 @@ fun ProfileScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "एंटी-हैक 2026 सुरक्षा गार्ड (100% UNHACKABLE)",
+                                    text = "Account Security Center",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
@@ -1424,7 +1438,7 @@ fun ProfileScreen(
                                 color = Color(0xFF003B26)
                             ) {
                                 Text(
-                                    text = "हैक-प्रूफ ✓",
+                                    text = "Security enabled ✓",
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color(0xFF00E676),
@@ -1435,13 +1449,13 @@ fun ProfileScreen(
 
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "AES-4096 • शून्य उल्लंघनीय (Zero-Breach Active)",
+                            text = "Device security • Active",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFF00E676)
                         )
                         Text(
-                            text = "कोई भी आपका अकाउंट कभी हैक नहीं कर सकता। बायोमेट्रिक लॉक, लाइव डिफेंस टेस्टिंग और आपातकालीन सुरक्षा स्विच प्रबंधित करें।",
+                            text = "Manage biometric lock, security checks, and emergency protection settings.",
                             fontSize = 10.sp,
                             color = Color(0xFFC7CDDE),
                             lineHeight = 14.sp
@@ -1525,7 +1539,7 @@ fun ProfileScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "Zentro Cloud Sync",
+                                    text = "Cloud Sync",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
@@ -1568,7 +1582,7 @@ fun ProfileScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "Sync All Media & Vault (क्लाउड सिंक करें)",
+                                    text = "Sync All Media & Vault",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
