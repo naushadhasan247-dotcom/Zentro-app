@@ -35,16 +35,7 @@ fun GoldVip3DBadge(
     size: Dp = 22.dp,
     showLabel: Boolean = true
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "gold_vip_spin")
-    val rotationYAngle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(4500, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "vip_angle"
-    )
+    val infiniteTransition = rememberInfiniteTransition(label = "gold_vip_shimmer")
 
     val shimmerPulse by infiniteTransition.animateFloat(
         initialValue = 0.8f,
@@ -59,8 +50,6 @@ fun GoldVip3DBadge(
     Surface(
         modifier = modifier
             .graphicsLayer {
-                rotationY = rotationYAngle
-                cameraDistance = 12f * density
                 scaleX = shimmerPulse
                 scaleY = shimmerPulse
             }

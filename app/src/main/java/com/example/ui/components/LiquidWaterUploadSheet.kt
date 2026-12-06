@@ -370,7 +370,7 @@ fun LiquidWaterUploadSheet(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "पब्लिश करें • Publish 4K Story",
+                                text = "Publish 4K Story",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Black,
                                 color = Color.White

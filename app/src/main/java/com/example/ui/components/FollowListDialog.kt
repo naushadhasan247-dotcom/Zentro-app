@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import coil.compose.AsyncImage
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -88,20 +89,15 @@ fun FollowListDialog(
                                     .padding(horizontal = 16.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                val avatar = when (user.avatarUrl) {
-                                    "zentro_chat_bg" -> R.drawable.zentro_chat_bg
-                                    "ic_zentro_logo" -> R.drawable.ic_zentro_logo
-                                    else -> R.drawable.zentro_vip_hero
+                                if (user.avatarUrl.startsWith("http")) {
+                                    AsyncImage(model = user.avatarUrl, contentDescription = user.fullName,
+                                        modifier = Modifier.size(44.dp).clip(CircleShape).background(Color(0xFF1E1735)),
+                                        contentScale = ContentScale.Crop)
+                                } else {
+                                    Box(Modifier.size(44.dp).clip(CircleShape).background(Color(0xFF241A3A)), contentAlignment = Alignment.Center) {
+                                        Text(user.fullName.firstOrNull()?.uppercase() ?: "U", color = Color.White, fontWeight = FontWeight.Bold)
+                                    }
                                 }
-                                Image(
-                                    painter = painterResource(id = avatar),
-                                    contentDescription = user.fullName,
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(0xFF1E1735)),
-                                    contentScale = ContentScale.Crop
-                                )
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(

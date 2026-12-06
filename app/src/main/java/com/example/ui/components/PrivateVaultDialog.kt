@@ -85,7 +85,7 @@ fun PrivateVaultDialog(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = "प्राइवेट फाइल (Private Vault)",
+                                text = "Private Vault",
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
@@ -195,8 +195,8 @@ fun PrivateVaultDialog(
                         }
                     }
                     Spacer(modifier = Modifier.height(10.dp))
-                    Text("स्रोत: ${item.senderName} • ${item.dateAdded}", fontSize = 12.sp, color = ZentroTextSecondary)
-                    Text("क्वालिटी: ${item.sizeText}", fontSize = 11.5.sp, color = ZentroCyan)
+                    Text("From: ${item.senderName} • ${item.dateAdded}", fontSize = 12.sp, color = ZentroTextSecondary)
+                    Text("Quality: ${item.sizeText}", fontSize = 11.5.sp, color = ZentroCyan)
                 }
             },
             confirmButton = {
@@ -226,7 +226,7 @@ private fun VaultUnlockView(
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-                text = "सुरक्षा सत्यापन आवश्यक (Unlock Vault)",
+                text = "Security verification required",
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color.White
@@ -284,7 +284,7 @@ private fun VaultUnlockView(
                         }
                     }
                     if (pinError) {
-                        Text("गलत PIN. वॉल्ट लॉक है।", color = Color(0xFFFF5252), fontSize = 11.5.sp, modifier = Modifier.padding(top = 4.dp))
+                        Text("Incorrect PIN. The vault remains locked.", color = Color(0xFFFF5252), fontSize = 11.5.sp, modifier = Modifier.padding(top = 4.dp))
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))
@@ -358,7 +358,7 @@ fun InteractivePatternView(
     var connectedPoints by remember { mutableStateOf<List<Int>>(emptyList()) }
 
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("पैटर्न बनाएं (Connect at least 4 dots)", fontSize = 12.sp, color = ZentroCyan)
+        Text("Create a pattern (connect at least 4 dots)", fontSize = 12.sp, color = ZentroCyan)
         Spacer(modifier = Modifier.height(12.dp))
 
         // 3x3 Grid
@@ -574,11 +574,11 @@ fun VaultSecurityConfigDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Text("प्राइवेट फाइल सुरक्षा सेटिंग्स", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text("Private Vault Security Settings", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("सुरक्षा विधि चुनें (Choose Lock Method):", fontSize = 12.sp, color = ZentroTextSecondary)
+                Text("Choose a lock method:", fontSize = 12.sp, color = ZentroTextSecondary)
                 listOf(LockType.PIN, LockType.PATTERN).forEach { type ->
                     Row(
                         modifier = Modifier
@@ -601,7 +601,7 @@ fun VaultSecurityConfigDialog(
                     OutlinedTextField(
                         value = newPinInput,
                         onValueChange = { if (it.length <= 4) newPinInput = it },
-                        label = { Text("नया 4-अंकीय पिन दर्ज करें") },
+                        label = { Text("Enter a new 4-digit PIN") },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = Color.White,
