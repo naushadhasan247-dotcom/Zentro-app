@@ -102,6 +102,36 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
     val stories: StateFlow<List<Story>> = repository.getAllStories()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    private val _remoteStories = MutableStateFlow<List<CloudRepository.RemoteStory>>(emptyList())
+    val remoteStories: StateFlow<List<CloudRepository.RemoteStory>> = _remoteStories.asStateFlow()
+
+    fun refreshRemoteStories() {
+        if (SupabaseClient.currentUserId == null || _currentUser.value.id == "guest_unauthenticated") return
+        viewModelScope.launch { CloudRepository.fetchActiveStories().onSuccess { _remoteStories.value = it } }
+    }
+
+    private val _remotePosts = MutableStateFlow<List<CloudRepository.RemotePost>>(emptyList())
+    val remotePosts: StateFlow<List<CloudRepository.RemotePost>> = _remotePosts.asStateFlow()
+
+    fun refreshRemotePosts() {
+        if (SupabaseClient.currentUserId == null || _currentUser.value.id == "guest_unauthenticated") return
+        viewModelScope.launch { CloudRepository.fetchPosts().onSuccess { _remotePosts.value = it } }
+    }
+
+    fun publishPost(uri: Uri, caption: String, onComplete: (Boolean) -> Unit = {}) {
+        if (SupabaseClient.currentUserId == null || _currentUser.value.id == "guest_unauthenticated") { onComplete(false); return }
+        if (!cloudinary.isConfigured) { onComplete(false); return }
+        uploadToCloudinary(uri, "nestroflox/posts") { result ->
+            result.onSuccess { media ->
+                viewModelScope.launch {
+                    CloudRepository.publishPost(caption, media.secureUrl).onSuccess {
+                        refreshRemotePosts(); onComplete(true)
+                    }.onFailure { onComplete(false) }
+                }
+            }.onFailure { onComplete(false) }
+        }
+    }
+
     val allUsers: StateFlow<List<User>> = repository.getAllUsers()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -210,7 +240,7 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
                 nextReel()
                 showToast("Voice Command: Scrolled Up (Next 4K Reel)")
             } else {
-                showToast("⚠️ Voice Reels Scroll बंद है! सेटिंग्स में जाकर इसे ऑन करें।")
+                showToast("Voice reel scrolling is disabled. Enable it in Settings.")
             }
         }
 
@@ -219,7 +249,7 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
                 previousReel()
                 showToast("Voice Command: Scrolled Down (Previous 4K Reel)")
             } else {
-                showToast("⚠️ Voice Reels Scroll बंद है! सेटिंग्स में जाकर इसे ऑन करें।")
+                showToast("Voice reel scrolling is disabled. Enable it in Settings.")
             }
         }
 
@@ -227,7 +257,7 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
             if (_settingsState.value.voicePanicLockEnabled) {
                 triggerEmergencyPanicLock()
             } else {
-                showToast("⚠️ Voice Panic Lock बंद है! सेटिंग्स में जाकर इसे ऑन करें।")
+                showToast("Voice panic lock is disabled. Enable it in Settings.")
             }
         }
 
@@ -259,7 +289,7 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
     fun triggerEmergencyPanicLock() {
         _settingsState.value = _settingsState.value.copy(isPanicLocked = true)
         deviceLockManager.triggerLockdown()
-        showToast("🚨 EMERGENCY PANIC LOCK ACTIVATED via Voice ('फोन लॉक')")
+        showToast("Emergency panic lock activated by voice command.")
     }
 
     fun unlockPanicLock() {
@@ -357,7 +387,13 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun showToast(msg: String) {
-        _snackbarMessage.value = msg
+        val clean = msg.trim()
+        if (clean.isBlank()) return
+        val lower = clean.lowercase()
+        if (lower.contains("settings") && (lower.contains("saved") || lower.contains("save"))) return
+        if (lower.contains("supabase") || lower.contains("zentro")) return
+        if (clean.any { it in '\u0900'..'\u097F' }) return
+        _snackbarMessage.value = clean
     }
 
     fun clearToast() {
@@ -448,6 +484,20 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _isAuthLoading = MutableStateFlow(false)
     val isAuthLoading: StateFlow<Boolean> = _isAuthLoading.asStateFlow()
+    private val _passwordRecovery = MutableStateFlow(false)
+    val passwordRecovery: StateFlow<Boolean> = _passwordRecovery.asStateFlow()
+
+    fun completePasswordReset(newPassword: String) {
+        viewModelScope.launch {
+            _isAuthLoading.value = true
+            SupabaseClient.updatePassword(newPassword).onSuccess {
+                _passwordRecovery.value = false
+                _authError.value = "Password updated. Sign in with your new password."
+                SupabaseClient.clearSession()
+            }.onFailure { _authError.value = it.message ?: "Unable to update password." }
+            _isAuthLoading.value = false
+        }
+    }
 
     fun refreshDeviceAccountCount(deviceId: String = "") {
         viewModelScope.launch {
@@ -456,12 +506,69 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun loginWithEmail(email: String, password: String, onSuccess: () -> Unit) {
+        viewModelScope.launch {
+            _isAuthLoading.value = true; _authError.value = null
+            SupabaseClient.signInWithPassword(email.trim(), password).onSuccess { session ->
+                val account = session.optJSONObject("user")
+                if (account == null || account.optString("email_confirmed_at").isBlank() && account.optString("confirmed_at").isBlank()) {
+                    SupabaseClient.clearSession(); _authError.value = "Verify your email before signing in."
+                } else {
+                    val user = repository.getOrCreateUser(email.trim(), account.optJSONObject("user_metadata")?.optString("full_name"), true, account.optString("id"))
+                    _currentUser.value = user; _currentScreen.value = "feed"; syncMyFollowGraph(); cloud.refreshNow(); onSuccess()
+                }
+            }.onFailure { _authError.value = it.message ?: "Unable to sign in." }
+            _isAuthLoading.value = false
+        }
+    }
+
+    fun signUpWithEmail(fullName: String, email: String, password: String) {
+        viewModelScope.launch {
+            _isAuthLoading.value = true; _authError.value = null
+            SupabaseClient.signUpWithEmail(email.trim(), password, fullName.trim(), "com.example://auth/callback")
+                .onSuccess { response ->
+                    val user = response.optJSONObject("user")
+                    _authError.value = if (user != null && user.optString("email_confirmed_at").isBlank() && user.optString("confirmed_at").isBlank())
+                        "Check your inbox and verify your email, then sign in." else "Account created. You can now sign in."
+                }.onFailure { _authError.value = it.message ?: "Unable to create account." }
+            _isAuthLoading.value = false
+        }
+    }
+
+    fun sendPasswordReset(email: String) {
+        viewModelScope.launch {
+            _isAuthLoading.value = true; _authError.value = null
+            val verifier = SupabaseClient.newCodeVerifier()
+            authPrefs().edit().putString("recovery_pkce_verifier", verifier).apply()
+            SupabaseClient.requestPasswordReset(email.trim(), "com.example://auth/callback", verifier)
+                .onSuccess { _authError.value = "If the account exists, a password reset email has been sent." }
+                .onFailure { _authError.value = it.message ?: "Unable to send reset email." }
+            _isAuthLoading.value = false
+        }
+    }
+
+    fun publishStory(uri: Uri, onComplete: (Boolean) -> Unit = {}) {
+        if (SupabaseClient.currentUserId == null || _currentUser.value.id == "guest_unauthenticated") { onComplete(false); return }
+        uploadToCloudinary(uri, "nestroflox/stories") { result ->
+            result.onSuccess { media ->
+                viewModelScope.launch {
+                    val payload = org.json.JSONObject().put("user_id", SupabaseClient.currentUserId)
+                        .put("media_url", media.secureUrl).put("media_type", if (media.resourceType == "video") "video" else "image")
+                        .put("created_at", java.time.Instant.now().toString())
+                    SupabaseClient.insert("stories", payload).onSuccess {
+                        refreshRemoteStories(); showToast("Story shared"); onComplete(true)
+                    }.onFailure { showToast("Unable to publish story"); onComplete(false) }
+                }
+            }.onFailure { showToast("Story upload failed"); onComplete(false) }
+        }
+    }
+
     /** Opens Supabase Google OAuth in the browser; the result comes back through [handleAuthRedirect]. */
     fun startGoogleSignIn() {
         val verifier = SupabaseClient.newCodeVerifier()
         val url = SupabaseClient.oauthUrl("google", "com.example://auth/callback", verifier)
         if (url == null) {
-            _authError.value = "Supabase configured नहीं है"
+            _authError.value = "Sign-in is temporarily unavailable."
             return
         }
         authPrefs().edit().putString("pkce_verifier", verifier).apply()
@@ -473,29 +580,50 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
             )
         } catch (e: android.content.ActivityNotFoundException) {
             _isAuthLoading.value = false
-            _authError.value = "कोई browser नहीं मिला"
+            _authError.value = "No browser is available to complete sign-in."
         }
     }
 
     fun handleAuthRedirect(uri: Uri) {
         if (uri.scheme != "com.example" || uri.host != "auth") return
-        val verifier = authPrefs().getString("pkce_verifier", null) ?: return
+        val fragment = uri.fragment.orEmpty()
+        if (fragment.isNotBlank()) {
+            val fragmentUri = Uri.parse("https://callback.invalid/?$fragment")
+            val access = fragmentUri.getQueryParameter("access_token")
+            val refresh = fragmentUri.getQueryParameter("refresh_token")
+            if (!access.isNullOrBlank() && fragmentUri.getQueryParameter("type") == "recovery") {
+                SupabaseClient.setSession(access, refresh)
+                _passwordRecovery.value = true
+                _authError.value = null
+                _currentScreen.value = "auth"
+                return
+            }
+        }
         val code = uri.getQueryParameter("code")
         if (code == null) {
-            _authError.value = uri.getQueryParameter("error_description") ?: "Google Sign-In पूरा नहीं हुआ"
+            _authError.value = uri.getQueryParameter("error_description") ?: "Authentication could not be completed."
             return
         }
-        authPrefs().edit().remove("pkce_verifier").apply()
+        val prefs = authPrefs()
+        val recoveryVerifier = prefs.getString("recovery_pkce_verifier", null)
+        val googleVerifier = prefs.getString("pkce_verifier", null)
+        val verifier = recoveryVerifier ?: googleVerifier ?: run {
+            _authError.value = "Authentication could not be completed."
+            return
+        }
+        prefs.edit().remove(if (recoveryVerifier != null) "recovery_pkce_verifier" else "pkce_verifier").apply()
         viewModelScope.launch {
             _isAuthLoading.value = true
             _authError.value = null
             try {
                 SupabaseClient.exchangeCode(code, verifier)
-                    .onSuccess { activateGoogleAccount(it) }
-                    .onFailure {
-                        _authError.value = it.message
-                        showToast("❌ Google Sign-In विफल: ${it.message}")
+                    .onSuccess { account ->
+                        if (recoveryVerifier != null) {
+                            _passwordRecovery.value = true
+                            _currentScreen.value = "auth"
+                        } else activateGoogleAccount(account)
                     }
+                    .onFailure { _authError.value = it.message ?: "Authentication could not be completed." }
             } finally {
                 _isAuthLoading.value = false
             }
@@ -511,7 +639,7 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
         val authId = account.optString("id").trim()
         if (!isGoogle || email.isBlank() || authId.isBlank()) {
             SupabaseClient.clearSession()
-            _authError.value = "Google की verified account details प्राप्त नहीं हुईं।"
+            _authError.value = "Verified Google account details were not returned."
             return
         }
         val userMetadata = account.optJSONObject("user_metadata")
@@ -529,11 +657,10 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
         _currentScreen.value = "feed"
         CloudRepository.fetchMySettings()
             .onSuccess { _settingsState.value = it }
-            .onFailure { showToast("Settings Supabase से लोड नहीं हुईं: ${it.message ?: "अनुरोध विफल"}") }
+            .onFailure { }
         syncMyFollowGraph()
         if (user.isVipAdmin) cloud.verifyAdminAuthorization()
         cloud.refreshNow()
-        showToast(if (user.isVipAdmin) "👑 Supabase Admin सत्यापित" else "स्वागत है ${user.fullName}")
     }
 
     private fun authPrefs() =
@@ -564,10 +691,10 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
             result.onSuccess { user ->
                 _currentUser.value = user
                 refreshDeviceAccountCount(targetDeviceId)
-                showToast("🎉 स्वागत है! मोबाइल ID ${user.mobileNumber} सफलतापूर्वक पंजीकृत हुई।")
+                showToast("Welcome! Mobile ID ${user.mobileNumber} was registered successfully.")
                 onSuccess()
             }.onFailure { err ->
-                val errorMsg = err.message ?: "मोबाइल पंजीकरण विफल रहा"
+                val errorMsg = err.message ?: "Mobile registration failed."
                 _authError.value = errorMsg
                 showToast("❌ $errorMsg")
             }
@@ -586,10 +713,10 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
             _isAuthLoading.value = false
             result.onSuccess { user ->
                 _currentUser.value = user
-                showToast("✨ लॉगिन सफल! स्वागत है ${user.fullName}")
+                showToast("Signed in successfully. Welcome to Nestroflox.")
                 onSuccess()
             }.onFailure { err ->
-                val errorMsg = err.message ?: "लॉगिन विफल रहा"
+                val errorMsg = err.message ?: "Sign-in failed."
                 _authError.value = errorMsg
                 showToast("❌ $errorMsg")
             }
@@ -608,10 +735,10 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
             _isAuthLoading.value = false
             result.onSuccess { user ->
                 _currentUser.value = user
-                showToast("🔑 पासवर्ड सफलतापूर्वक रीसेट हुआ! नया पासवर्ड सक्रिय है।")
+                showToast("Password reset successfully. Your new password is active.")
                 onSuccess()
             }.onFailure { err ->
-                val msg = err.message ?: "पासवर्ड रीसेट विफल रहा"
+                val msg = err.message ?: "Password reset failed."
                 showToast("❌ $msg")
             }
         }
@@ -641,10 +768,10 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
             result.onSuccess { user ->
                 _currentUser.value = user
                 refreshDeviceAccountCount(deviceId)
-                showToast("🎉 स्वागत है @${user.username}! आपका 4K खाता सुरक्षित रूप से तैयार है।")
+                showToast("Welcome @${user.username}! Your account is ready.")
                 onSuccess()
             }.onFailure { err ->
-                val errorMsg = err.message ?: "पंजीकरण विफल रहा"
+                val errorMsg = err.message ?: "Registration failed."
                 _authError.value = errorMsg
                 showToast("❌ $errorMsg")
             }
@@ -663,10 +790,10 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
             _isAuthLoading.value = false
             result.onSuccess { user ->
                 _currentUser.value = user
-                showToast("✨ लॉगिन सफल! स्वागत है @${user.username}")
+                showToast("Signed in successfully. Welcome @${user.username}.")
                 onSuccess()
             }.onFailure { err ->
-                val errorMsg = err.message ?: "लॉगिन विफल रहा"
+                val errorMsg = err.message ?: "Sign-in failed."
                 _authError.value = errorMsg
                 showToast("❌ $errorMsg")
             }
@@ -685,10 +812,10 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
             _isAuthLoading.value = false
             result.onSuccess { user ->
                 _currentUser.value = user
-                showToast("🔑 पासवर्ड सफलतापूर्वक रीसेट हुआ! नया पासवर्ड सक्रिय है।")
+                showToast("Password reset successfully. Your new password is active.")
                 onSuccess()
             }.onFailure { err ->
-                val msg = err.message ?: "पासवर्ड रीसेट विफल रहा"
+                val msg = err.message ?: "Password reset failed."
                 showToast("❌ $msg")
             }
         }
@@ -716,7 +843,7 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
             _currentUser.value = User.createGuestProfile()
             _authError.value = null
             _currentScreen.value = "auth"
-            showToast("🔒 सत्र समाप्त: लॉगआउट पूर्ण हुआ। Welcome screen पर पुनर्निर्देशित।")
+            showToast("You have been signed out.")
         }
     }
 
@@ -733,21 +860,21 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
     fun blockChat(sessionId: String, participantName: String) {
         viewModelScope.launch {
             repository.blockChat(sessionId)
-            showToast("🚫 $participantName को सफलतापूर्वक ब्लॉक कर दिया गया है!")
+            showToast("$participantName has been blocked.")
         }
     }
 
     fun deleteChat(sessionId: String) {
         viewModelScope.launch {
             repository.deleteChat(sessionId)
-            showToast("चैट हटा दी गई है")
+            showToast("Chat deleted.")
         }
     }
 
     fun unblockChat(sessionId: String, participantName: String) {
         viewModelScope.launch {
             repository.unblockChat(sessionId)
-            showToast("✅ $participantName अनब्लॉक हो गया")
+            showToast("$participantName has been unblocked.")
         }
     }
 
@@ -755,21 +882,21 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             repository.toggleMuteChat(sessionId)
             val muted = repository.getChatSessionById(sessionId)?.isMuted == true
-            showToast(if (muted) "🔕 चैट म्यूट हो गई" else "🔔 चैट अनम्यूट हो गई")
+            showToast(if (muted) "Chat muted." else "Chat unmuted.")
         }
     }
 
     fun clearChat(sessionId: String) {
         viewModelScope.launch {
             repository.clearChat(sessionId)
-            showToast("🧹 चैट के सारे मैसेज हटा दिए गए")
+            showToast("All chat messages deleted.")
         }
     }
 
     fun togglePinChat(sessionId: String) {
         viewModelScope.launch {
             repository.togglePinChat(sessionId)
-            showToast("चैट पिन स्थिति अपडेट की गई")
+            showToast("Chat pin status updated.")
         }
     }
 
@@ -783,7 +910,7 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
     fun moveChatToGeneral(sessionId: String) {
         viewModelScope.launch {
             repository.moveToGeneral(sessionId)
-            showToast("चैट श्रेणी (Category) बदली गई")
+            showToast("Chat category updated.")
         }
     }
 
@@ -828,7 +955,7 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setHome3dPhoto(resId: Int) {
         _home3dPhotoRes.value = resId
-        showToast("✨ 3D रोटेटिंग फोटो सेट हो गई है! अब यह 3D में घूमेगी।")
+        showToast("3D rotating photo wallpaper applied.")
     }
 
     fun toggleChatLock(sessionId: String) {
@@ -838,7 +965,7 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
                 if (_activeChatSession.value?.id == sessionId) {
                     _activeChatSession.value = it
                 }
-                showToast(if (it.isAntiIntruderLocked) "🔒 चैट लॉक एक्टिवेट हो गया!" else "🔓 चैट अनलॉक (Disabled)")
+                showToast(if (it.isAntiIntruderLocked) "Chat lock enabled." else "Chat lock disabled.")
             }
         }
     }
@@ -854,7 +981,7 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
             val shouldFollow = target.id !in followingIds.value
             val result = CloudRepository.setMyFollow(target.id, shouldFollow)
             if (result.isFailure) {
-                showToast("Follow Supabase में सेव नहीं हुआ: ${result.exceptionOrNull()?.message ?: "अनुरोध विफल"}")
+                showToast("Follow status could not be updated.")
                 return@launch
             }
             val remoteStatus = result.getOrThrow()
@@ -898,7 +1025,7 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
         val userId = _currentUser.value.id
         CloudRepository.fetchMyFollowGraph()
             .onSuccess { graph -> repository.replaceFollowGraph(userId, graph.followingIds, graph.followerIds) }
-            .onFailure { showToast("Follow सूची Supabase से लोड नहीं हुई: ${it.message ?: "अनुरोध विफल"}") }
+            .onFailure { showToast("Unable to load the follow list.") }
     }
 
     fun refreshMyFollowGraph() {
@@ -920,16 +1047,16 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
                     it.username.equals(peerName.removePrefix("@"), ignoreCase = true)
             }
             if (target == null) {
-                showToast("$callLabel नहीं हो सकती: Supabase प्रोफ़ाइल नहीं मिली।")
+                showToast("$callLabel is unavailable because the profile could not be found.")
                 return@launch
             }
             val verified = CloudRepository.verifyMutualFollow(target.id)
             if (verified.isFailure) {
-                showToast("$callLabel लॉक है: Follow स्थिति सत्यापित नहीं हो सकी।")
+                showToast("$callLabel is locked because follow status could not be verified.")
             } else if (verified.getOrThrow()) {
                 onAllowed(target)
             } else {
-                showToast("$callLabel लॉक है: आप दोनों को एक-दूसरे को Follow करना होगा।")
+                showToast("$callLabel is locked. Follow each other to continue.")
             }
         }
     }
@@ -941,16 +1068,16 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
                 it.fullName.equals(session.participantName, ignoreCase = true)
         }
         if (target == null) {
-            showToast("यह चैट उपलब्ध नहीं है: Supabase प्रोफ़ाइल नहीं मिली।")
+            showToast("This chat is unavailable because the profile could not be found.")
             return false
         }
         val result = CloudRepository.verifyMutualFollow(target.id)
         if (result.isFailure) {
-            showToast("चैट लॉक है: Follow स्थिति सत्यापित नहीं हो सकी।")
+            showToast("Chat is locked because follow status could not be verified.")
             return false
         }
         if (!result.getOrThrow()) {
-            showToast("चैट लॉक है: आप दोनों को एक-दूसरे को Follow करना होगा।")
+            showToast("Chat is locked. Follow each other to continue.")
             return false
         }
         return true
@@ -969,7 +1096,7 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
                 if (_activeChatSession.value?.id == sessionId) {
                     _activeChatSession.value = it
                 }
-                showToast("🔑 नया पिन '$pin' सेट कर दिया गया!")
+                showToast("New PIN set successfully.")
             }
         }
     }
@@ -985,7 +1112,7 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
             repository.setChatWallpaper(sessionId, wallpaperKey, is3d, customPath, brightness)
             repository.getChatSessionById(sessionId)?.let {
                 _activeChatSession.value = it
-                showToast(if (is3d) "🌀 3D रोटेटिंग वॉलपेपर सेट किया गया!" else "🖼️ वॉलपेपर सेट किया गया!")
+                showToast(if (is3d) "3D rotating wallpaper applied." else "Wallpaper applied.")
             }
         }
     }
@@ -1021,16 +1148,16 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
             val session = repository.getChatSessionById(sessionId) ?: return@launch
             if (!verifyMutualFollowForSession(session)) return@launch
             if (!cloudinary.isConfigured) {
-                showToast("चैट मीडिया अपलोड के लिए Cloudinary सेटअप आवश्यक है।")
+                showToast("Media uploads are unavailable. Please try again later.")
                 return@launch
             }
-            showToast("☁️ अपलोड हो रहा है...")
+            showToast("Uploading...")
             uploadToCloudinary(uri, "zentro/chat") { result ->
                 result.onSuccess {
                     sendMediaMessage(sessionId, it.secureUrl, title)
-                    showToast("☁️ अपलोड होकर चैट में भेजा गया")
+                    showToast("Upload complete. Media sent to chat.")
                 }.onFailure {
-                    showToast("❌ अपलोड नहीं हो पाया। इंटरनेट जाँचकर फिर कोशिश करें।")
+                    showToast("Upload failed. Check your connection and try again.")
                 }
             }
         }
@@ -1040,8 +1167,8 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
     fun uploadCapturedFile(file: java.io.File, label: String) {
         if (!cloudinary.isConfigured || !file.exists()) return
         uploadToCloudinary(Uri.fromFile(file), "zentro/camera") { result ->
-            result.onSuccess { showToast("☁️ $label अपलोड हो गया") }
-                .onFailure { showToast("❌ $label अपलोड नहीं हो पाया") }
+            result.onSuccess { showToast("$label uploaded successfully.") }
+                .onFailure { showToast("Unable to upload $label.") }
         }
     }
 
@@ -1087,10 +1214,10 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
 
         if (success) {
             _privateVaultState.value = _privateVaultState.value.copy(isUnlocked = true)
-            showToast("🔓 प्राइवेट वॉल्ट अनलॉक हो गया!")
+            showToast("Private vault unlocked.")
             return true
         } else {
-            showToast("❌ गलत पिन या लॉक! वॉल्ट लॉक है।")
+            showToast("Incorrect PIN or lock pattern. The vault remains locked.")
             return false
         }
     }
@@ -1108,12 +1235,12 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
 
     fun lockPrivateVault() {
         _privateVaultState.value = _privateVaultState.value.copy(isUnlocked = false)
-        showToast("🔒 प्राइवेट वॉल्ट लॉक हो गया!")
+        showToast("Private vault locked.")
     }
 
     fun setPrivateVaultLockType(type: LockType) {
         _privateVaultState.value = _privateVaultState.value.copy(lockType = type)
-        showToast("🔐 प्राइवेट वॉल्ट का नया लॉक टाइप: ${type.label}")
+        showToast("Private vault lock type updated: ${type.label}.")
     }
 
     fun setPrivateVaultPin(newPin: String) {
@@ -1123,28 +1250,28 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setPrivateVaultPattern(pattern: List<Int>) {
         _privateVaultState.value = _privateVaultState.value.copy(patternCode = pattern)
-        showToast("💠 प्राइवेट वॉल्ट का नया पैटर्न लॉक सेट हो गया!")
+        showToast("New private vault pattern set.")
     }
 
     // Chat Lock custom security setup
     fun setChatLockType(type: LockType) {
         _chatLockType.value = type
-        showToast("🛡️ चैट लॉक मोड सेट: ${type.label}")
+        showToast("Chat lock mode updated: ${type.label}.")
     }
 
     fun setChatPattern(pattern: List<Int>) {
         _chatCustomPattern.value = pattern
-        showToast("💠 चैट पैटर्न लॉक सेट हो गया!")
+        showToast("Chat pattern lock set.")
     }
 
     fun unlockChatWithPattern(pattern: List<Int>): Boolean {
         if (pattern == _chatCustomPattern.value) {
             _isCamouflageActive.value = false
             _isChatUnlocked.value = true
-            showToast("💠 Pattern Verified: चैट अनलॉक हो गई!")
+            showToast("Pattern verified. Chat unlocked.")
             return true
         }
-        showToast("❌ गलत पैटर्न! कम से कम 4 बिंदु जोड़ें।")
+        showToast("Incorrect pattern. Connect at least four dots.")
         return false
     }
 
@@ -1169,7 +1296,7 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
     fun sendChatMessage(rawText: String) {
         val session = _activeChatSession.value ?: return
         val text = com.example.util.BadWordFilter.mask(rawText)
-        if (text != rawText) showToast("⚠️ अपशब्द हटा दिए गए")
+        if (text != rawText) showToast("Inappropriate language was removed.")
         val isAiChat = session.id == "chat_gemini_ai" ||
             session.id == "chat_faceswap_ai" ||
             session.participantHandle.contains("ai", ignoreCase = true) ||
@@ -1185,7 +1312,7 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
                 }
                 val result = geminiService.generateChatResponse(userPrompt = text, chatHistory = history)
                 result.onSuccess { repository.sendMessage(session.id, it, isFromMe = false) }
-                    .onFailure { showToast("AI सेवा उपलब्ध नहीं है: ${it.message ?: "अनुरोध विफल"}") }
+                    .onFailure { showToast("AI service is unavailable. Please try again later.") }
                 _isGeminiTyping.value = false
             }
         }
@@ -1255,7 +1382,7 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
             repository.sendMessage(session.id, "✨ [Gemini AI Request]: $prompt", isFromMe = true)
             val result = geminiService.generateChatResponse(userPrompt = prompt)
             result.onSuccess { repository.sendMessage(session.id, it, isFromMe = false) }
-                .onFailure { showToast("AI सेवा उपलब्ध नहीं है: ${it.message ?: "अनुरोध विफल"}") }
+                .onFailure { showToast("AI service is unavailable. Please try again later.") }
             _isGeminiTyping.value = false
         }
     }
@@ -1321,12 +1448,12 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
         }
         val userId = _currentUser.value.id
         if (SupabaseClient.currentUserId != userId) {
-            showToast("Settings cloud में save नहीं हुईं: Supabase sign-in आवश्यक है।")
+            showToast("")
             return
         }
         viewModelScope.launch {
             CloudRepository.saveMySettings(updated)
-                .onFailure { showToast("Settings Supabase में save नहीं हुईं: ${it.message ?: "अनुरोध विफल"}") }
+                .onFailure { showToast("") }
         }
     }
 
@@ -1369,7 +1496,7 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
             )
             _currentUser.value = updated
         }
-        showToast("⚡ यूज़र $userId के काउंट अपडेट हो गए (Faction: $newFaction, Fellows: $newFellows, Feats: $newFeats)")
+        showToast("User $userId counts updated.")
     }
 
     fun adminBroadcastMessage(message: String) {
@@ -1422,19 +1549,19 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
     fun showUnavailableFaceSwap() {
         val current = _faceSwapState.value
         if (current.selectedTemplate == null) {
-            showToast("कृपया पहले एक वीडियो टेम्पलेट चुनें!")
+            showToast("Choose a video template first.")
             return
         }
         if (current.selectedUserPhotoUri == null && current.selectedSampleAvatarRes == null) {
-            showToast("कृपया अपना फोटो अपलोड करें या एक सैंपल चेहरा चुनें!")
+            showToast("Upload a photo or choose a sample face.")
             return
         }
         _faceSwapState.value = current.copy(currentStep = FaceSwapStep.SERVICE_UNAVAILABLE)
-        showToast("Face-swap सेवा configure नहीं है। कोई fake result या reward नहीं बनाया गया।")
+        showToast("Face-swap is unavailable until a provider is configured.")
     }
 
     fun downloadFaceSwapVideo() {
-        showToast("Face-swap सेवा configure नहीं है। डाउनलोड करने के लिए कोई वीडियो उपलब्ध नहीं है।")
+        showToast("No video is available to download.")
     }
 
     fun resetFaceSwapFlow() {

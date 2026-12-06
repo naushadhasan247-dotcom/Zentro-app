@@ -50,7 +50,7 @@ class CloudController(
     val gate: StateFlow<AppGate> = combine(_config, _banned, _adminVerified) { cfg, ban, admin ->
         when {
             ban != null && !admin -> AppGate.BANNED
-            cfg != null && cfg.forceUpdate && cfg.latestVersionCode > myVersionCode -> AppGate.FORCE_UPDATE
+            cfg != null && cfg.minRequiredVersion > myVersionCode -> AppGate.FORCE_UPDATE
             cfg != null && cfg.maintenanceMode && !admin -> AppGate.MAINTENANCE
             else -> AppGate.OPEN
         }
