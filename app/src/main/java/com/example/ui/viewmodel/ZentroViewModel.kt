@@ -1455,12 +1455,11 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
     /**
      * Settings updates
      */
-    fun updateSettings(transform: (AccountSettingsState) -> AccountSettingsState) {
+        fun updateSettings(transform: (AccountSettingsState) -> AccountSettingsState) {
         val updated = transform(_settingsState.value)
         _settingsState.value = updated
         speechManager.isVoiceMatchSecurityEnabled = updated.voiceMatchSecurityEnabled
-        speechManager.isOwnerVoiceEnrolled = updated.isOwnerVoiceEnrolled
-        if (updated.voiceReelsScrollEnabled || updated.voicePanicLockEnabled) {
+        if (updated.voiceReelScrollEnabled || updated.voicePanicLockEnabled) {
             speechManager.startListening()
         } else {
             speechManager.stopListening()
@@ -1474,9 +1473,9 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    // ==============================================================
+    // =========================================================================
     // ADMIN CONTROL PANEL CAPABILITIES (Strictly for noushadalam5507@gmail.com)
-    // ==============================================================
+    // =========================================================================
     private val _bannedUserIds = MutableStateFlow<Set<String>>(emptySet())
     val bannedUserIds: StateFlow<Set<String>> = _bannedUserIds.asStateFlow()
 
@@ -1485,7 +1484,7 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
 
     fun isUserAdmin(): Boolean {
         val user = _currentUser.value
-        return user.isVipAdmin || user.email.trim().lowercase() == User.VIP_EMAIL.lowercase()
+        return user.isVipAdmin || user.email.trim().lowercase() == "noushadalam5507@gmail.com"
     }
 
     fun adminBanUser(userId: String, username: String) {
@@ -1507,7 +1506,7 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
         if (userId == _currentUser.value.id || userId == "vip_admin_naushad") {
             val updated = _currentUser.value.copy(
                 rawFollowers = newFaction,
-                followersDisplay = if (newFaction >= 100_000_000L) "100M" else User.formatFollowers(newFaction),
+                followersDisplay = if (newFaction >= 100_000_000L) "100M" else User.formatCount(newFaction),
                 rawFollowing = newFellows,
                 followingDisplay = "$newFellows",
                 rawPosts = newFeats,
@@ -1515,7 +1514,7 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
             )
             _currentUser.value = updated
         }
-        showToast("⚡ यूज़र $userId के काउंट अपडेट हो गए (Faction: $newFaction, Fellows: $newFellows, Feats: $newFeats)")
+        showToast("⚡ यूज़र $userId के काउंट अपडेट हो गए (Faction: $newFaction, Fellows: $newFellows)")
     }
 
     fun adminBroadcastMessage(message: String) {
@@ -1523,9 +1522,9 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
         showToast("📢 Global Admin Broadcast Sent: \"$message\"")
     }
 
-    // ==============================================================
-    // AI VIDEO FACE-SWAP WORKFLOW (AD-MONETIZED VIA ADMOB)
-    // ==============================================================
+    // =========================================================================
+    // AI VIDEO FACE-SWAP WORKFLOW
+    // =========================================================================
     private val _faceSwapState = MutableStateFlow(FaceSwapUiState())
     val faceSwapState: StateFlow<FaceSwapUiState> = _faceSwapState.asStateFlow()
 
@@ -1575,46 +1574,30 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
             showToast("कृपया अपना फोटो अपलोड करें या एक सैंपल चेहरा चुनें!")
             return
         }
-        _faceSwapState.value = current.copy(currentStep = FaceSwapStep.WATCH_AD_GATE)
+        _faceSwapState.value = current.copy(currentStep = FaceSwapStep.PROCESSING)
+        startNeuralFaceSwapProcessing(current.selectedTemplate)
     }
 
-    /**
-     * AdMob Rewarded Video Ad Workflow:
-     * Video generation is locked behind a Rewarded Ad.
-     * Checks if user fully watched the ad, and only then triggers neural generation!
-     */
     fun triggerRewardedAdAndGenerateVideo() {
-        val current = _faceSwapState.value
-        if (current.selectedTemplate == null) {
-            showToast("कृपया पहले एक टेम्पलेट चुनें")
-            return
-        }
-        // Open the interactive AdMob Rewarded Video Ad player overlay
-        _faceSwapState.value = current.copy(showAdDialog = true)
+        proceedToAdGate()
     }
 
     fun dismissRewardedAdEarly() {
         _faceSwapState.value = _faceSwapState.value.copy(showAdDialog = false)
-        showToast("⚠️ Ad बंद किया गया: 4K वीडियो रेंडरिंग के लिए विज्ञापन पूरा देखना अनिवार्य है।")
     }
 
     fun completeRewardedAdAndStartRender() {
         val current = _faceSwapState.value
         val template = current.selectedTemplate ?: return
-
-        // Verify and reward coins through AdMobManager
-        adMobManager.showRewardedVideoAd { earnedCoins ->
-            _faceSwapState.value = _faceSwapState.value.copy(
-                isAdWatched = true,
-                showAdDialog = false,
-                currentStep = FaceSwapStep.PROCESSING,
-                isProcessing = true,
-                processingProgress = 0.05f,
-                processingStage = "Connecting Cloud GPU Tensor Cores..."
-            )
-            showToast("🎁 Rewarded Ad Completed! +$earnedCoins Render Coins. Starting 4K Face-Swap...")
-            startNeuralFaceSwapProcessing(template)
-        }
+        _faceSwapState.value = current.copy(
+            isAdWatched = true,
+            showAdDialog = false,
+            currentStep = FaceSwapStep.PROCESSING,
+            isProcessing = true,
+            processingProgress = 0.05f,
+            processingStage = "Connecting Cloud GPU Tensor Cores..."
+        )
+        startNeuralFaceSwapProcessing(template)
     }
 
     private fun startNeuralFaceSwapProcessing(template: FaceSwapTemplate) {
@@ -1626,7 +1609,6 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
                 Pair(0.92f, "Encoding 60FPS Video Stream with Spatial Audio Lip-Sync..."),
                 Pair(1.00f, "4K Neural Face-Swap Video Generated Successfully!")
             )
-
             for ((progress, stageText) in stages) {
                 _faceSwapState.value = _faceSwapState.value.copy(
                     processingProgress = progress,
@@ -1634,7 +1616,6 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
                 )
                 kotlinx.coroutines.delay(750)
             }
-
             val resultVideo = GeneratedFaceSwapVideo(
                 id = "fsv_${System.currentTimeMillis()}",
                 templateId = template.id,
@@ -1645,9 +1626,7 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
                 previewDrawableRes = template.thumbnailDrawableRes,
                 renderCoinsEarned = 50
             )
-
-            val updatedRecent = listOf(resultVideo) + _faceSwapState.value.recentCreations.take(5)
-
+            val updatedRecent = listOf(resultVideo) + _faceSwapState.value.recentCreations.take(9)
             _faceSwapState.value = _faceSwapState.value.copy(
                 isProcessing = false,
                 currentStep = FaceSwapStep.RESULT_PREVIEW,
@@ -1655,8 +1634,7 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
                 recentCreations = updatedRecent,
                 isDownloaded = false
             )
-
-            showToast("✨ AI Video Face-Swap पूर्ण हुआ! अपनी 4K वीडियो देखें।")
+            showToast("🎉 AI Video Face-Swap पूर्ण हुआ! अपनी 4K वीडियो देखें।")
         }
     }
 
@@ -1686,9 +1664,10 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
         when (current.currentStep) {
             FaceSwapStep.SELECT_TEMPLATE -> navigateTo("feed")
             FaceSwapStep.UPLOAD_PHOTO -> _faceSwapState.value = current.copy(currentStep = FaceSwapStep.SELECT_TEMPLATE)
-            FaceSwapStep.WATCH_AD_GATE -> _faceSwapState.value = current.copy(currentStep = FaceSwapStep.UPLOAD_PHOTO)
             FaceSwapStep.PROCESSING -> Unit
-            FaceSwapStep.RESULT_PREVIEW -> _faceSwapState.value = current.copy(currentStep = FaceSwapStep.SELECT_TEMPLATE)
+            FaceSwapStep.RESULT_PREVIEW -> _faceSwapState.value = current.copy(currentStep = FaceSwapStep.UPLOAD_PHOTO)
+            else -> _faceSwapState.value = current.copy(currentStep = FaceSwapStep.SELECT_TEMPLATE)
         }
     }
+}
 }
