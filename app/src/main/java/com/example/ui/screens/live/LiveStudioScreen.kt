@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import coil.compose.AsyncImage
 import androidx.core.content.ContextCompat
 import com.example.ui.components.VipVerifiedBadge
 import com.example.ui.theme.*
@@ -62,13 +63,12 @@ fun LiveStudioScreen(
     val context = LocalContext.current
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val coroutineScope = rememberCoroutineScope()
+    val currentUser by viewModel.currentUser.collectAsState()
 
     var isFrontCamera by remember { mutableStateOf(true) }
     var isMicMuted by remember { mutableStateOf(false) }
-    var viewerCount by remember { mutableIntStateOf(0) }
     var liveSeconds by remember { mutableIntStateOf(0) }
     var inputComment by remember { mutableStateOf("") }
-    var heartCount by remember { mutableIntStateOf(0) }
 
     // Floating heart reaction trigger
     var showFloatingHeart by remember { mutableStateOf(false) }
@@ -181,13 +181,6 @@ fun LiveStudioScreen(
             )
         } else {
             Box(modifier = Modifier.fillMaxSize()) {
-                Image(
-                    painter = painterResource(id = com.example.R.drawable.zentro_chat_bg),
-                    contentDescription = "4K Live Feed Simulation",
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
-                )
-
                 if (!hasCameraPermission) {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
@@ -272,18 +265,22 @@ fun LiveStudioScreen(
                         .clip(CircleShape)
                         .border(1.5.dp, Color(0xFFFF2A85), CircleShape)
                 ) {
-                    Image(
-                        painter = painterResource(id = com.example.R.drawable.zentro_vip_hero),
-                        contentDescription = "Host",
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop
-                    )
+                    if (currentUser.avatarUrl.isNotBlank()) {
+                        AsyncImage(
+                            model = currentUser.avatarUrl,
+                            contentDescription = "Google profile photo",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
+                        )
+                    } else {
+                        Icon(Icons.Default.Person, null, tint = Color.White, modifier = Modifier.align(Alignment.Center))
+                    }
                 }
 
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = "MD Naushad Alam",
+                            text = currentUser.fullName,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White
@@ -294,69 +291,19 @@ fun LiveStudioScreen(
                     val minutes = liveSeconds / 60
                     val secs = liveSeconds % 60
                     Text(
-                        text = "LIVE %02d:%02d • 4K HDR".format(minutes, secs),
+                        text = "PREVIEW %02d:%02d • broadcast unavailable".format(minutes, secs),
                         fontSize = 10.sp,
                         color = Color(0xFF00E5FF),
                         fontWeight = FontWeight.Medium
                     )
                 }
 
-                // 🔴 LIVE BADGE
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color(0xFFFF2A85).copy(alpha = pulseAlpha)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(Color.White)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "LIVE",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Black,
-                            color = Color.White
-                        )
-                    }
-                }
-
-                // Viewer Count Pill
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color.Black.copy(alpha = 0.6f),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF382D55))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Visibility,
-                            contentDescription = "Viewers",
-                            tint = Color(0xFF00E5FF),
-                            modifier = Modifier.size(12.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "%,d".format(viewerCount),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
-                    }
-                }
             }
 
             // End Live Button
             IconButton(
                 onClick = {
-                    viewModel.showToast("🔴 Live Broadcast Ended. Total Viewers: %,d".format(viewerCount))
+                    viewModel.showToast("Preview बंद हुआ। Live streaming backend configure नहीं है।")
                     onBack()
                 },
                 modifier = Modifier
@@ -482,7 +429,6 @@ fun LiveStudioScreen(
                 // Heart Button
                 IconButton(
                     onClick = {
-                        heartCount++
                         showFloatingHeart = true
                         coroutineScope.launch {
                             delay(600)

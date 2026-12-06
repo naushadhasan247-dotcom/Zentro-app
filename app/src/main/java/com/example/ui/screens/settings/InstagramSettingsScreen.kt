@@ -15,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -22,7 +23,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ui.components.AdMobBannerView
 import com.example.ui.components.PrivateVaultDialog
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.ZentroViewModel
@@ -35,33 +35,29 @@ fun InstagramSettingsScreen(
     onOpenFaceSwap: () -> Unit = { viewModel.navigateTo("faceswap") }
 ) {
     val settings by viewModel.settingsState.collectAsState()
-    val adState by viewModel.adMobManager.adState.collectAsState()
-    val isAccountRestricted by viewModel.isAccountRestricted.collectAsState()
     var searchQuery by remember { mutableStateOf("") }
     var selectedSection by remember { mutableStateOf<String?>(null) }
     var showLanguageDialog by remember { mutableStateOf(false) }
     var showFamilyCenterDialog by remember { mutableStateOf(false) }
     var showPaymentsDialog by remember { mutableStateOf(false) }
     var showAccountStatusDialog by remember { mutableStateOf(false) }
+    var showThemeDialog by remember { mutableStateOf(false) }
     var showLogoutDialog by remember { mutableStateOf(false) }
     var showPrivateVaultDialog by remember { mutableStateOf(false) }
 
     // Searchable Settings Catalog
-    val allSettingsList = remember {
+    val allSettingsList = remember(settings) {
         listOf(
             SettingsSearchItem("प्राइवेट फाइल (Private Vault)", "चैट से स्वतः सेव फोटो-वीडियो • PIN, Pattern, Face, Fingerprint Lock", "Privacy", Icons.Default.FolderSpecial) {
                 showPrivateVaultDialog = true
             },
-            SettingsSearchItem("Password and Security", "2FA Active • Biometric Chat Auth", "Accounts", Icons.Default.Password) {
-                viewModel.showToast("2FA and Biometric Encryption Verified")
+            SettingsSearchItem("Password and Security", "Google account authentication", "Accounts", Icons.Default.Password) {
+                viewModel.showToast("Manage your password and 2-step verification in your Google account.")
             },
             SettingsSearchItem("Sponsored Ad Preferences", "Personalized 4K Studio Ads", "Accounts", Icons.Default.AdsClick) {
                 viewModel.showToast("Advertising Partner: Studio 4K Network")
             },
-            SettingsSearchItem("Switch Account / Multi-Profile", "Mobile Number, Google Sign-In, Meta", "Accounts", Icons.Default.SyncAlt, onNavigateToAuth),
-            SettingsSearchItem("Zentro Render Coins Hub", "Coins balance • Watch Rewarded Clips", "Monetization", Icons.Default.MonetizationOn) {
-                viewModel.showToast("Current Coins: ${adState.rewardedCoins}")
-            },
+            SettingsSearchItem("Switch Account / Multi-Profile", "Google Sign-In", "Accounts", Icons.Default.SyncAlt, onNavigateToAuth),
             SettingsSearchItem("Saved", "${settings.savedCount} 4K items saved", "Media", Icons.Default.BookmarkBorder) {
                 viewModel.showToast("Opening Saved 4K Studio Collections")
             },
@@ -92,8 +88,16 @@ fun InstagramSettingsScreen(
             SettingsSearchItem("Hide Likes and View Counts", "Clean engagement view", "Preferences", Icons.Default.FavoriteBorder) {
                 viewModel.showToast("Likes and View counts hidden")
             },
-            SettingsSearchItem("Dark Mode / Theme", "Pure Obsidian 4K Luxury", "Display", Icons.Default.DarkMode) {
-                viewModel.showToast("Theme: Pure Obsidian 4K Luxury (Always Active)")
+            SettingsSearchItem(
+                "Dark Mode / Theme",
+                ZentroAppColorThemes.firstOrNull { it.id == settings.appTheme }?.name ?: "Classic Dark",
+                "Display",
+                Icons.Default.DarkMode
+            ) {
+                showThemeDialog = true
+            },
+            SettingsSearchItem("App Theme & Color", "Change the app accent color", "Display", Icons.Default.Palette) {
+                showThemeDialog = true
             },
             SettingsSearchItem("Voice Commands & Recognition", "Voice match • 'ऊपर करो', 'फोन लॉक', 'कॉल लगाओ'", "Voice", Icons.Default.Mic) {
                 viewModel.showToast("Voice Engine: Active • Speak 'ऊपर करो' for next reel")
@@ -104,13 +108,13 @@ fun InstagramSettingsScreen(
             SettingsSearchItem("Family Center", "Supervision and parental screen limits", "Family", Icons.Default.FamilyRestroom) {
                 showFamilyCenterDialog = true
             },
-            SettingsSearchItem("Orders and Payments", "${settings.adPaymentsBalance} • Studio Pro", "Billing", Icons.Default.CreditCard) {
+            SettingsSearchItem("Orders and Payments", "Payment provider not configured", "Billing", Icons.Default.CreditCard) {
                 showPaymentsDialog = true
             },
             SettingsSearchItem("Account Status & Guidelines", "Policy standing • AI Alexa Safety • Strikes", "Safety", Icons.Default.VerifiedUser) {
                 showAccountStatusDialog = true
             },
-            SettingsSearchItem("AI Video Face-Swap Studio", "Render 4K Cinematic Videos with Rewarded Ads", "Face Swap", Icons.Default.MovieFilter, onOpenFaceSwap),
+            SettingsSearchItem("AI Video Face-Swap Studio", "Rendering unavailable until a real provider is configured", "Face Swap", Icons.Default.MovieFilter, onOpenFaceSwap),
             SettingsSearchItem("Log Out", "Sign out of your account", "Account", Icons.AutoMirrored.Filled.Logout) {
                 showLogoutDialog = true
             }
@@ -130,7 +134,7 @@ fun InstagramSettingsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(ZentroBackground)
+            .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
     ) {
         // Top App Bar
@@ -141,14 +145,14 @@ fun InstagramSettingsScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) {
-                Icon(imageVector = Icons.Default.ArrowBack, contentDescription = "Back", tint = ZentroTextPrimary)
+                Icon(imageVector = Icons.Default.ArrowBack, contentDescription = "Back", tint = MaterialTheme.colorScheme.onBackground)
             }
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = "Settings and Activity",
                 fontSize = 19.sp,
                 fontWeight = FontWeight.Bold,
-                color = ZentroTextPrimary
+                color = MaterialTheme.colorScheme.onBackground
             )
         }
 
@@ -172,7 +176,7 @@ fun InstagramSettingsScreen(
                     Icon(
                         imageVector = Icons.Default.Search,
                         contentDescription = "Search",
-                        tint = ZentroCyan,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(19.dp)
                     )
                 },
@@ -197,20 +201,11 @@ fun InstagramSettingsScreen(
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = Color.White,
                     unfocusedTextColor = Color.White,
-                    focusedBorderColor = ZentroCyan,
-                    unfocusedBorderColor = ZentroCardBorder,
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline,
                     focusedContainerColor = ZentroSurfaceVariant,
                     unfocusedContainerColor = ZentroSurfaceVariant
                 )
-            )
-        }
-
-        // Sponsored 4K Link Adaptive Banner Integration
-        if (adState.isBannerAdVisible && searchQuery.isEmpty()) {
-            AdMobBannerView(
-                onAdClicked = {
-                    viewModel.showToast("Opening Sponsored 4K Partner Link")
-                }
             )
         }
 
@@ -231,7 +226,7 @@ fun InstagramSettingsScreen(
                             text = "Results for \"$searchQuery\" (${filteredSettings.size})",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
-                            color = ZentroCyan
+                            color = MaterialTheme.colorScheme.primary
                         )
                         Text(
                             text = "Clear",
@@ -274,7 +269,7 @@ fun InstagramSettingsScreen(
                                 onClick = { searchQuery = "" },
                                 colors = ButtonDefaults.buttonColors(containerColor = ZentroSurfaceVariant)
                             ) {
-                                Text("Clear Search", color = ZentroCyan, fontSize = 12.sp)
+                                Text("Clear Search", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
                             }
                         }
                     }
@@ -314,15 +309,15 @@ fun InstagramSettingsScreen(
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
-                    color = ZentroSurfaceVariant,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, ZentroCardBorder)
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Default.AccountCircle,
                                 contentDescription = null,
-                                tint = ZentroCyan,
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(24.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
@@ -336,7 +331,7 @@ fun InstagramSettingsScreen(
 
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Manage your connected experiences across Zentro, Mobile, and Meta.",
+                            text = "Manage your Zentro account. Google Sign-In is the only connected identity provider.",
                             fontSize = 12.sp,
                             color = ZentroTextSecondary,
                             lineHeight = 16.sp
@@ -347,84 +342,49 @@ fun InstagramSettingsScreen(
                         SettingItemRow(
                             icon = Icons.Default.Password,
                             title = "Password and Security",
-                            subtitle = "2FA Active • Biometric Chat Auth",
-                            onClick = { viewModel.showToast("2FA and Biometric Encryption Verified") }
+                            subtitle = "Manage authentication in your Google account",
+                            onClick = { viewModel.showToast("Manage password and 2-step verification in your Google account.") }
                         )
 
                         SettingItemRow(
                             icon = Icons.Default.AdsClick,
                             title = "Sponsored Ad Preferences",
-                            subtitle = "Personalized 4K Studio Ads configured",
-                            onClick = { viewModel.showToast("Advertising Partner: Studio 4K Network") }
+                            subtitle = "No ad preference service is connected",
+                            onClick = { viewModel.showToast("Ad preference controls are not configured.") }
                         )
 
                         SettingItemRow(
                             icon = Icons.Default.SyncAlt,
                             title = "Switch Account / Multi-Profile",
-                            subtitle = "Mobile Number, Google Sign-In, Meta",
+                            subtitle = "Google Sign-In",
                             onClick = onNavigateToAuth
                         )
                     }
                 }
             }
 
-            // ZENTRO RENDER COINS HUB (REPLACING ADMOB MANAGER DASHBOARD)
             item {
-                Surface(
+                SettingsSectionHeader("App Theme & Color")
+                Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    color = ZentroSurfaceVariant,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, ZentroGold.copy(alpha = 0.5f))
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.MonetizationOn, contentDescription = null, tint = ZentroGold)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Zentro Render Coins Hub",
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = ZentroGold
-                                )
-                            }
-                            Text(
-                                text = "${adState.rewardedCoins} Coins",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = ZentroCyan
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(6.dp))
+                    Column(modifier = Modifier.padding(14.dp)) {
                         Text(
-                            text = "Watch a Premium Clip to unlock 4K Faction (+100 Render Coins available)",
-                            fontSize = 11.sp,
-                            color = ZentroTextSecondary
+                            text = "Choose an accent palette for the app. Your choice is saved to your signed-in account.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            modifier = Modifier.padding(bottom = 10.dp)
                         )
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = {
-                                    viewModel.adMobManager.showRewardedVideoAd { earned ->
-                                        viewModel.showToast("Watched Premium Clip! +$earned Render Coins")
-                                    }
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("show_rewarded_ad_button"),
-                                shape = RoundedCornerShape(8.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = ZentroGold)
-                            ) {
-                                Text("Premium Clip", fontSize = 11.sp, color = Color.Black, fontWeight = FontWeight.Bold)
+                        AppThemeChoices(
+                            selectedTheme = settings.appTheme,
+                            onSelect = { themeId ->
+                                viewModel.updateSettings { it.copy(appTheme = themeId) }
+                                viewModel.showToast("App theme updated and saved.")
                             }
-                        }
+                        )
                     }
                 }
             }
@@ -648,21 +608,7 @@ fun InstagramSettingsScreen(
                             }
                         )
                         HorizontalDivider(color = ZentroDivider)
-                        // 3. VOICE MATCH SECURITY (User requirement: वॉइस ओनर ऑथेंटिकेशन - सिर्फ उसी यूज़र की आवाज़ पर काम करेगा)
-                        SettingToggleRow(
-                            icon = Icons.Default.Fingerprint,
-                            title = "Voice Match Security (वॉइस ओनर बायोमेट्रिक्स)",
-                            checked = settings.voiceMatchSecurityEnabled,
-                            onCheckedChange = { enabled ->
-                                viewModel.updateSettings { it.copy(voiceMatchSecurityEnabled = enabled) }
-                                viewModel.showToast(
-                                    if (enabled) "🛡️ वॉइस मैच सिक्योरिटी ऑन! अब कमांड केवल आपकी आवाज़ से काम करेगी।"
-                                    else "⚠️ वॉइस मैच सिक्योरिटी बंद की गई।"
-                                )
-                            }
-                        )
-                        HorizontalDivider(color = ZentroDivider)
-                        // VOICE BIOMETRIC PROFILE CARD
+                        // Voice match is not available; standard speech recognition does not verify speaker identity.
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -671,55 +617,12 @@ fun InstagramSettingsScreen(
                             color = Color(0xFF140D26),
                             border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFF2A85).copy(alpha = 0.5f))
                         ) {
-                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Default.VerifiedUser,
-                                        contentDescription = null,
-                                        tint = Color(0xFF00E5FF),
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "मालिक की आवाज़ पंजीकृत (Owner Voice Profile Active)",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White
-                                    )
-                                }
-                                Text(
-                                    text = "256-Bit Acoustic Feature Vector • कोई दूसरा व्यक्ति बोलकर रील्स या फोन लॉक नहीं कर सकता।",
-                                    fontSize = 10.sp,
-                                    color = Color(0xFF9EA7C4)
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            viewModel.showToast("🎙️ Voice Profile Calibrated! Owner acoustic model updated.")
-                                        },
-                                        modifier = Modifier.weight(1f).height(32.dp),
-                                        shape = RoundedCornerShape(6.dp),
-                                        contentPadding = PaddingValues(horizontal = 4.dp),
-                                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF00E5FF))
-                                    ) {
-                                        Text("Re-Calibrate Voice", fontSize = 10.sp, color = Color(0xFF00E5FF))
-                                    }
-                                    Button(
-                                        onClick = {
-                                            viewModel.speechManager.processVoiceInput("ऊपर करो", isSimulatedNonOwner = true)
-                                        },
-                                        modifier = Modifier.weight(1f).height(32.dp),
-                                        shape = RoundedCornerShape(6.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF3B1528)),
-                                        contentPadding = PaddingValues(horizontal = 4.dp)
-                                    ) {
-                                        Text("Test Other Person's Voice", fontSize = 9.sp, color = Color(0xFFFF2A85))
-                                    }
-                                }
-                            }
+                            Text(
+                                text = "Voice speaker verification is unavailable. Voice commands use standard speech recognition and do not verify who is speaking.",
+                                modifier = Modifier.padding(10.dp),
+                                fontSize = 11.sp,
+                                color = Color(0xFF9EA7C4)
+                            )
                         }
                         HorizontalDivider(color = ZentroDivider)
                         // REAL VOICE COMMANDS TEST TRAY
@@ -821,7 +724,7 @@ fun InstagramSettingsScreen(
                         SettingItemRow(
                             icon = Icons.Default.CreditCard,
                             title = "Orders and Payments / Ad Payments",
-                            subtitle = "${settings.adPaymentsBalance} • Studio Pro Subscribed",
+                            subtitle = "Payment provider is not configured",
                             onClick = { showPaymentsDialog = true }
                         )
                         HorizontalDivider(color = ZentroDivider)
@@ -929,7 +832,7 @@ fun InstagramSettingsScreen(
                         fontSize = 13.sp
                     )
                     Text(
-                        text = "You will be redirected immediately to the primary Welcome/Auth screen with Google and Instagram Sign-In.",
+                        text = "You will be redirected to the sign-in screen. Google Sign-In is the connected identity provider.",
                         color = Color(0xFF00E5FF),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
@@ -965,7 +868,15 @@ fun InstagramSettingsScreen(
     }
 
     if (showLanguageDialog) {
-        val languages = listOf("English (US)", "Hindi (हिन्दी)", "Hinglish (4K Studio)", "Spanish (Español)", "French (Français)")
+        val languages = listOf(
+            "English (US)",
+            "Hindi (हिन्दी)",
+            "Urdu (اردو)",
+            "Arabic (العربية)",
+            "Hinglish (4K Studio)",
+            "Spanish (Español)",
+            "French (Français)"
+        )
         AlertDialog(
             onDismissRequest = { showLanguageDialog = false },
             title = { Text("Language & Translations", color = Color.White, fontWeight = FontWeight.Bold) },
@@ -999,7 +910,7 @@ fun InstagramSettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showLanguageDialog = false }) {
-                    Text("Close", color = ZentroCyan)
+                    Text("Close", color = MaterialTheme.colorScheme.primary)
                 }
             },
             containerColor = Color(0xFF1E1430)
@@ -1036,7 +947,7 @@ fun InstagramSettingsScreen(
                                     viewModel.showToast("Limit set to $mins mins")
                                 },
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (settings.dailyLimitMinutes == mins) ZentroCyan else Color(0xFF281F40)
+                                    containerColor = if (settings.dailyLimitMinutes == mins) MaterialTheme.colorScheme.primary else Color(0xFF281F40)
                                 ),
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                 modifier = Modifier.weight(1f)
@@ -1049,7 +960,7 @@ fun InstagramSettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showFamilyCenterDialog = false }) {
-                    Text("Done", color = ZentroCyan)
+                    Text("Done", color = MaterialTheme.colorScheme.primary)
                 }
             },
             containerColor = Color(0xFF1E1430)
@@ -1062,19 +973,11 @@ fun InstagramSettingsScreen(
             title = { Text("Orders & Ad Payments", color = Color.White, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Active Balance: ${settings.adPaymentsBalance}", color = ZentroCyan, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    Text("High-yield creator monetization active with 100% fill rate.", color = Color(0xFF9EA7C4), fontSize = 11.sp)
-                    Button(
-                        onClick = {
-                            viewModel.updateSettings { it.copy(adPaymentsBalance = "$200.00 Credit") }
-                            viewModel.showToast("Added $50.00 Creator Credit!")
-                            showPaymentsDialog = false
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFD700)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("+ Add $50.00 Studio Credit", color = Color.Black, fontWeight = FontWeight.Bold)
-                    }
+                    Text(
+                        "Payments, subscriptions, creator earnings, gifts and withdrawals are unavailable until a real payment gateway and verified server webhook are configured.",
+                        color = Color(0xFF9EA7C4),
+                        fontSize = 12.sp
+                    )
                 }
             },
             confirmButton = {
@@ -1089,84 +992,16 @@ fun InstagramSettingsScreen(
     if (showAccountStatusDialog) {
         AlertDialog(
             onDismissRequest = { showAccountStatusDialog = false },
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = if (isAccountRestricted) Icons.Default.Warning else Icons.Default.VerifiedUser,
-                        contentDescription = null,
-                        tint = if (isAccountRestricted) Color(0xFFFF5252) else Color(0xFF00E676),
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Account Standing & Security", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                }
-            },
+            title = { Text("Account status", color = Color.White, fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (isAccountRestricted) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = Color(0xFF2A1016),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFF3B30))
-                        ) {
-                            Column(modifier = Modifier.padding(10.dp)) {
-                                Text(
-                                    text = "⚠️ 3-दिवसीय समीक्षा सक्रिय (Action Review Active)",
-                                    color = Color(0xFFFF5252),
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "समय शेष: ${viewModel.getFormattedRestrictionTimer()}",
-                                    color = Color.White,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "AI सुरक्षा प्रणाली द्वारा 3 दिन बाद खाता स्वतः सामान्य स्थिति में बहाल (restore) कर दिया जाएगा।",
-                                    color = Color(0xFFE2E8F0),
-                                    fontSize = 11.sp
-                                )
-                            }
-                        }
-                    } else {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = Color(0xFF0F261B),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF00E676))
-                        ) {
-                            Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("✅", fontSize = 16.sp)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Column {
-                                    Text("खाता पूर्णतः सुरक्षित और सक्रिय है", color = Color(0xFF00E676), fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                    Text("Status: Good Standing • 0 Policy Strikes", color = Color(0xFFCAD4E8), fontSize = 11.sp)
-                                }
-                            }
-                        }
-                    }
-                    Text(
-                        text = "• AI Alexa मॉनिटरिंग: केवल नीति उल्लंघन (गलत गतिविधि) पर ही 3-दिन का प्रतिबंध लागू होता है।\n• 3 दिन बाद AI स्वतः सब कुछ सही कर देता है।\n• 256-bit quantum hardware encryption active",
-                        color = Color(0xFF9EA7C4),
-                        fontSize = 11.5.sp,
-                        lineHeight = 17.sp
-                    )
-                }
+                Text(
+                    "Live moderation and account-restriction status are not connected to a backend.",
+                    color = Color(0xFF9EA7C4)
+                )
             },
             confirmButton = {
-                Row {
-                    if (isAccountRestricted) {
-                        TextButton(onClick = {
-                            viewModel.toggleAccountRestriction()
-                        }) {
-                            Text("प्रतिबंध हटाएं (Restore)", color = Color(0xFF00E676), fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    TextButton(onClick = { showAccountStatusDialog = false }) {
-                        Text("Close", color = ZentroCyan)
-                    }
+                TextButton(onClick = { showAccountStatusDialog = false }) {
+                    Text("Close", color = MaterialTheme.colorScheme.primary)
                 }
             },
             containerColor = Color(0xFF1E1430)
@@ -1177,6 +1012,31 @@ fun InstagramSettingsScreen(
         PrivateVaultDialog(
             viewModel = viewModel,
             onDismiss = { showPrivateVaultDialog = false }
+        )
+    }
+
+    if (showThemeDialog) {
+        AlertDialog(
+            onDismissRequest = { showThemeDialog = false },
+            title = {
+                Text("App Theme & Color", color = Color.White, fontWeight = FontWeight.Bold)
+            },
+            text = {
+                AppThemeChoices(
+                    selectedTheme = settings.appTheme,
+                    onSelect = { themeId ->
+                        viewModel.updateSettings { it.copy(appTheme = themeId) }
+                        viewModel.showToast("App theme updated and saved.")
+                        showThemeDialog = false
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showThemeDialog = false }) {
+                    Text("Done", color = MaterialTheme.colorScheme.primary)
+                }
+            },
+            containerColor = MaterialTheme.colorScheme.surface
         )
     }
 }
@@ -1191,12 +1051,63 @@ data class SettingsSearchItem(
 )
 
 @Composable
+private fun AppThemeChoices(
+    selectedTheme: String,
+    onSelect: (String) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ZentroAppColorThemes.forEach { theme ->
+            val selected = selectedTheme == theme.id
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onSelect(theme.id) },
+                shape = RoundedCornerShape(14.dp),
+                color = if (selected) theme.primary.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant,
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    if (selected) theme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                )
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .background(Brush.linearGradient(listOf(theme.primary, theme.secondary)))
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        text = theme.name,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 13.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (selected) {
+                        Icon(
+                            imageVector = Icons.Default.CheckCircle,
+                            contentDescription = "Selected",
+                            tint = theme.primary,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun SettingsSectionHeader(title: String) {
     Text(
         text = title,
         fontSize = 13.sp,
         fontWeight = FontWeight.Bold,
-        color = ZentroCyan,
+        color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(start = 4.dp, top = 6.dp)
     )
 }
@@ -1215,7 +1126,7 @@ private fun SettingItemRow(
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = ZentroCyan, modifier = Modifier.size(22.dp))
+        Icon(imageVector = icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(text = title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = ZentroTextPrimary)
@@ -1240,7 +1151,7 @@ private fun SettingToggleRow(
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = ZentroCyan, modifier = Modifier.size(22.dp))
+        Icon(imageVector = icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
         Spacer(modifier = Modifier.width(12.dp))
         Text(
             text = title,
@@ -1253,8 +1164,8 @@ private fun SettingToggleRow(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = ZentroCyan,
-                checkedTrackColor = ZentroCyan.copy(alpha = 0.3f),
+                checkedThumbColor = MaterialTheme.colorScheme.primary,
+                checkedTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f),
                 uncheckedThumbColor = ZentroTextSecondary,
                 uncheckedTrackColor = ZentroSurfaceVariant
             )

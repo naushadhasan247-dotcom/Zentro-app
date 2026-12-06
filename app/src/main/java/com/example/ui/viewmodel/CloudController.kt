@@ -58,19 +58,17 @@ class CloudController(
 
     val banReason: String get() = _banned.value.orEmpty()
 
-    // ---- admin token (kept in app-private prefs; excluded from backup) ----
-    var adminToken: String
-        get() = prefs.getString("admin_token", "") ?: ""
-        private set(v) { prefs.edit().putString("admin_token", v).apply() }
-
-    suspend fun verifyAndSaveAdminToken(token: String): Boolean {
-        val ok = CloudRepository.verifyAdmin(token.trim())
-        if (ok) { adminToken = token.trim() }
+    suspend fun verifyAdminAuthorization(): Boolean {
+        val ok = isConfigured && SupabaseClient.currentUserId != null &&
+            CloudRepository.verifyAdmin()
         _adminVerified.value = ok
         return ok
     }
 
-    fun forgetAdminToken() { adminToken = ""; _adminVerified.value = false }
+    fun clearAdminAuthorization() {
+        prefs.edit().remove("admin_token").apply()
+        _adminVerified.value = false
+    }
 
     private fun appliedVer(userId: String) = prefs.getInt("fver_$userId", 0)
 
@@ -85,8 +83,10 @@ class CloudController(
     init {
         if (isConfigured) {
             scope.launch {
-                if (adminToken.isNotBlank()) _adminVerified.value = CloudRepository.verifyAdmin(adminToken)
-                currentUser.map { it.id }.distinctUntilChanged().drop(1).collect { refresh() }
+                currentUser.collect { user ->
+                    _adminVerified.value = user.isVipAdmin && verifyAdminAuthorization()
+                    refresh()
+                }
             }
             scope.launch {
                 while (isActive) {
@@ -98,9 +98,7 @@ class CloudController(
     }
 
     private fun shouldSync(u: User): Boolean =
-        u.id != "guest_unauthenticated" && (u.id != "vip_admin_naushad" || _adminVerified.value)
-    // NOTE: the app boots as the built-in VIP profile; it is only synced when this device holds the admin token,
-    // so anonymous installs are never counted as the admin account.
+        u.id != "guest_unauthenticated" && SupabaseClient.currentUserId == u.id
 
     suspend fun refresh() {
         if (refreshing || !isConfigured) return

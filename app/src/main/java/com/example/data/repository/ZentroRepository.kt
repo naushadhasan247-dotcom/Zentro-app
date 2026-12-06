@@ -9,15 +9,25 @@ import kotlinx.coroutines.flow.flow
 class ZentroRepository(private val dao: ZentroDao) {
 
     /** [verified] is true only after Supabase has confirmed the Google account; admin rights depend on it. */
-    suspend fun getOrCreateUser(email: String, fullName: String? = null, verified: Boolean = false, authId: String? = null): User {
+    suspend fun getOrCreateUser(
+        email: String,
+        fullName: String? = null,
+        verified: Boolean = false,
+        authId: String? = null,
+        avatarUrl: String = ""
+    ): User {
         val normalized = email.trim().lowercase()
-        val fresh = User.createProfile(normalized, fullName, verified)
-        if (fresh.isVipAdmin) {
-            dao.insertUser(fresh)
-            return fresh
+        val fresh = User.createProfile(normalized, fullName, verified, avatarUrl, authId)
+        dao.getUserById(fresh.id)?.let { existing ->
+            return existing.copy(
+                email = normalized,
+                fullName = fullName?.takeIf { it.isNotBlank() } ?: existing.fullName,
+                avatarUrl = avatarUrl.ifBlank { existing.avatarUrl },
+                isVipAdmin = fresh.isVipAdmin
+            ).also { dao.updateUser(it) }
         }
-        dao.findUserByEmail(normalized)?.takeIf { !it.isVipAdmin }?.let { return it }
-        val user = if (authId != null) fresh.copy(id = authId) else fresh
+        dao.findUserByEmail(normalized)?.takeIf { it.id == fresh.id }?.let { return it }
+        val user = fresh
         dao.insertUser(user)
         return user
     }
@@ -192,7 +202,9 @@ class ZentroRepository(private val dao: ZentroDao) {
     suspend fun updateUser(user: User) = dao.updateUser(user)
 
     suspend fun updateUserProfile(userId: String, newName: String, newUsername: String, newBio: String): User {
-        val current = dao.getUserById(userId) ?: dao.findUserByEmail(userId) ?: User.createProfile(User.VIP_EMAIL)
+        val current = dao.getUserById(userId)
+            ?: dao.findUserByEmail(userId)
+            ?: throw IllegalStateException("Authenticated profile not found")
         val cleanUser = newUsername.trim().lowercase().removePrefix("@").replace(" ", "_").ifEmpty { "creator" }
         val cleanName = newName.trim().ifEmpty { cleanUser }
         val updated = current.copy(
@@ -227,20 +239,31 @@ class ZentroRepository(private val dao: ZentroDao) {
     fun followersOf(userId: String): Flow<List<User>> = dao.getFollowers(userId)
     fun followingOf(userId: String): Flow<List<User>> = dao.getFollowing(userId)
 
-    /** Follow if not following, unfollow if already following. Keeps both users' counters in sync. */
-    suspend fun toggleFollowEdge(meId: String, targetId: String): FollowResult {
+    suspend fun replaceFollowGraph(userId: String, followingIds: Set<String>, followerIds: Set<String>) {
+        dao.deleteFollowingEdges(userId)
+        dao.deleteFollowerEdges(userId)
+        val edges = (followingIds.map { Follow(followerId = userId, followeeId = it) } +
+            followerIds.map { Follow(followerId = it, followeeId = userId) })
+            .filter { it.followerId != it.followeeId }
+            .distinctBy { it.followerId to it.followeeId }
+        if (edges.isNotEmpty()) dao.insertFollows(edges)
+    }
+
+    suspend fun setFollowEdge(meId: String, targetId: String, shouldFollow: Boolean): FollowResult {
         if (meId == targetId) return FollowResult(false, null, null)
-        val nowFollowing = if (dao.followExists(meId, targetId) > 0) {
-            dao.deleteFollow(meId, targetId)
-            false
-        } else {
-            dao.insertFollow(Follow(followerId = meId, followeeId = targetId))
-            true
+        val currentlyFollowing = dao.followExists(meId, targetId) > 0
+        if (currentlyFollowing == shouldFollow) {
+            return FollowResult(currentlyFollowing, dao.getUserById(meId), dao.getUserById(targetId))
         }
-        val delta = if (nowFollowing) 1L else -1L
-        val me = dao.getUserById(meId)?.let { if (it.isVipAdmin) it else bumpCounts(it, followingDelta = delta) }
-        val target = dao.getUserById(targetId)?.let { if (it.isVipAdmin) it else bumpCounts(it, followersDelta = delta) }
-        return FollowResult(nowFollowing, me, target)
+        if (shouldFollow) {
+            dao.insertFollow(Follow(followerId = meId, followeeId = targetId))
+        } else {
+            dao.deleteFollow(meId, targetId)
+        }
+        val delta = if (shouldFollow) 1L else -1L
+        val me = dao.getUserById(meId)?.let { bumpCounts(it, followingDelta = delta) }
+        val target = dao.getUserById(targetId)?.let { bumpCounts(it, followersDelta = delta) }
+        return FollowResult(shouldFollow, me, target)
     }
 
     private suspend fun bumpCounts(u: User, followersDelta: Long = 0L, followingDelta: Long = 0L): User {
@@ -445,23 +468,6 @@ class ZentroRepository(private val dao: ZentroDao) {
         dao.insertChatMessage(msg)
         dao.getChatSessionById(sessionId)?.let { session ->
             dao.updateChatSession(session.copy(lastMessage = content, timestamp = System.currentTimeMillis()))
-        }
-    }
-
-    suspend fun sendVoiceMessage(sessionId: String, durationText: String = "0:12") {
-        val msg = ChatMessage(
-            id = "msg_${System.currentTimeMillis()}_${(100..999).random()}",
-            sessionId = sessionId,
-            senderId = "me",
-            senderName = "You",
-            content = "🎙️ Voice Message ($durationText)",
-            timestamp = System.currentTimeMillis(),
-            isFromMe = true,
-            isVoiceNote = true
-        )
-        dao.insertChatMessage(msg)
-        dao.getChatSessionById(sessionId)?.let { session ->
-            dao.updateChatSession(session.copy(lastMessage = "🎙️ Voice Message", timestamp = System.currentTimeMillis()))
         }
     }
 

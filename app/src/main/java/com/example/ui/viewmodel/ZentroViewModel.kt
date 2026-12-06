@@ -10,8 +10,8 @@ import com.example.data.model.*
 import com.example.data.repository.ZentroRepository
 import com.example.data.remote.CloudRepository
 import com.example.data.remote.SupabaseClient
-import com.example.service.AdMobManager
-import com.example.service.AgoraRtcManager
+import com.example.service.HybridCallManager
+import com.example.service.AdManager
 import com.example.service.AlexaAiManager
 import com.example.service.SpeechRecognitionManager
 import kotlinx.coroutines.Dispatchers
@@ -21,11 +21,14 @@ import kotlinx.coroutines.launch
 class ZentroViewModel(application: Application) : AndroidViewModel(application) {
 
     private val database = AppDatabase.getDatabase(application)
+    init {
+        SupabaseClient.initialize(application)
+    }
     val repository = ZentroRepository(database.zentroDao())
 
     val speechManager = SpeechRecognitionManager(application)
-    val agoraManager = AgoraRtcManager(application, viewModelScope)
-    val adMobManager = AdMobManager(application)
+    val callManager = HybridCallManager(application, viewModelScope)
+    val adManager = AdManager(application)
     val alexaAiManager = AlexaAiManager()
     val geminiService = com.example.service.GeminiChatService()
     val cloudinary = com.example.service.CloudinaryUploader(application)
@@ -33,6 +36,14 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _isGeminiTyping = MutableStateFlow(false)
     val isGeminiTyping: StateFlow<Boolean> = _isGeminiTyping.asStateFlow()
+
+    private val _messageTranslations = MutableStateFlow<Map<String, String>>(emptyMap())
+    val messageTranslations: StateFlow<Map<String, String>> = _messageTranslations.asStateFlow()
+    private val _translatingMessageIds = MutableStateFlow<Set<String>>(emptySet())
+    val translatingMessageIds: StateFlow<Set<String>> = _translatingMessageIds.asStateFlow()
+    private val _translationError = MutableStateFlow<String?>(null)
+    val translationError: StateFlow<String?> = _translationError.asStateFlow()
+    private var translationGeneration = 0
 
     // Navigation and screen state: default starts on "feed"
     private val _currentScreen = MutableStateFlow("auth") // Guests always boot to authentication
@@ -80,14 +91,6 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
     // Notification toast / banner message
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
-
-    // Meta AI Style 3-Day Account Ban & Review Timer Simulation (Inactive by default)
-    private val _isAccountRestricted = MutableStateFlow(false)
-    val isAccountRestricted: StateFlow<Boolean> = _isAccountRestricted.asStateFlow()
-
-    // 3 Days (259,200 seconds)
-    private val _restrictionTimeRemainingSeconds = MutableStateFlow(259200L)
-    val restrictionTimeRemainingSeconds: StateFlow<Long> = _restrictionTimeRemainingSeconds.asStateFlow()
 
     // Database flows
     private val rawChatSessions: StateFlow<List<ChatSession>> = repository.getAllChatSessions()
@@ -171,81 +174,35 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
     fun searchUsers(query: String) = repository.searchUsers(query)
 
     init {
-        agoraManager.selfIdProvider = { _currentUser.value.username }
-        adMobManager.onMessage = { msg -> showToast(msg) }
+        viewModelScope.launch {
+            SupabaseClient.restoreSession()
+                .onSuccess { account -> if (account != null) activateGoogleAccount(account) }
+                .onFailure {
+                    SupabaseClient.clearSession()
+                    _authError.value = it.message
+                }
+        }
+        callManager.selfIdProvider = { SupabaseClient.currentUserId.orEmpty() }
+        adManager.onMessage = { msg -> showToast(msg) }
 
         viewModelScope.launch {
             repository.purgeDemoData()
         }
 
-        // Realistic 3-Day Countdown Ticker (1-second precision) with auto-lift after 3 days
-        viewModelScope.launch {
-            while (true) {
-                kotlinx.coroutines.delay(1000)
-                if (_isAccountRestricted.value) {
-                    if (_restrictionTimeRemainingSeconds.value > 0) {
-                        _restrictionTimeRemainingSeconds.value = _restrictionTimeRemainingSeconds.value - 1
-                    } else {
-                        // 3 days completed: automatically restores standing itself
-                        _isAccountRestricted.value = false
-                        showToast("✅ 3-दिवसीय समीक्षा पूर्ण! AI द्वारा खाता स्वतः सामान्य स्थिति में बहाल किया गया।")
-                    }
-                }
-            }
-        }
-
         setupSpeechListeners()
     }
 
-    fun getFormattedRestrictionTimer(): String {
-        val totalSec = _restrictionTimeRemainingSeconds.value
-        val days = totalSec / (24 * 3600)
-        val hours = (totalSec % (24 * 3600)) / 3600
-        val minutes = (totalSec % 3600) / 60
-        val seconds = totalSec % 60
-        return "${days}d ${hours}h ${minutes}m ${seconds}s Remaining"
-    }
-
-    fun toggleAccountRestriction() {
-        val next = !_isAccountRestricted.value
-        _isAccountRestricted.value = next
-        showToast(if (next) "⚠️ 3-Day Account Restriction चालू" else "✅ Account Restriction Lifted (Normal Standing)")
-    }
-
-    fun triggerAiModerationBlock(reason: String = "Policy violation detected by AI Safety Engine") {
-        _isAccountRestricted.value = true
-        _restrictionTimeRemainingSeconds.value = 259200L // 3 days
-        showToast("⚠️ AI Security: खाता 3 दिनों के लिए प्रतिबंधित किया गया है ($reason)")
-    }
-
-    fun verifyRestrictedAction(): Boolean {
-        if (_isAccountRestricted.value) {
-            showToast("⛔ एक्शन प्रतिबंधित (Action Blocked): 3-दिवसीय समीक्षा समाप्त होने तक आप नए संदेश या कॉल नहीं कर सकते।")
-            return false
-        }
-        return true
-    }
-
     private fun setupSpeechListeners() {
-        speechManager.isVoiceMatchSecurityEnabled = _settingsState.value.voiceMatchSecurityEnabled
-        speechManager.isOwnerVoiceEnrolled = _settingsState.value.isOwnerVoiceEnrolled
-
-        speechManager.onVoiceMatchFailed = { reason ->
-            showToast(reason)
-        }
-
         speechManager.onQuickCallTriggered = {
-            agoraManager.startCall(peerName = "MD Naushad Alam", isVideo = false)
-            navigateTo("call")
-            showToast("🎙️ Voice Command: Quick Call Auto-Connecting...")
+            verifyMutualFollowForCall("MD Naushad Alam", isVideo = false) { target ->
+                callManager.startCall(peerName = target.fullName, peerId = target.id, isVideo = false)
+                navigateTo("call")
+                showToast("🎙️ Call request verified.")
+            }
         }
 
         speechManager.onLockChatTriggered = {
             triggerEmergencyChatLock()
-        }
-
-        speechManager.onUnlockChatTriggered = {
-            unlockChatWithVoice()
         }
 
         speechManager.onScrollUpTriggered = {
@@ -282,7 +239,14 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
                     showToast("⚡ Opening AI Video Face-Swap Studio...")
                 } else {
                     alexaAiManager.sendUserPrompt(phrase) { route ->
-                        navigateTo(route)
+                        if (route == "call") {
+                            verifyMutualFollowForCall("MD Naushad Alam", isVideo = false) { target ->
+                                callManager.startCall(target.fullName, target.id)
+                                navigateTo("call")
+                            }
+                        } else {
+                            navigateTo(route)
+                        }
                     }
                 }
             }
@@ -356,38 +320,6 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun toggleSaveReel(reelId: String) {
-        viewModelScope.launch {
-            val currentSaved = _settingsState.value.savedCount
-            _settingsState.value = _settingsState.value.copy(savedCount = currentSaved + 1)
-            showToast("🔖 4K Reel Saved to Personal Collection!")
-        }
-    }
-
-    fun watchBlueTickVideo() {
-        viewModelScope.launch {
-            val current = _settingsState.value.blueTickVideosWatched
-            if (current < 2) {
-                val next = current + 1
-                _settingsState.value = _settingsState.value.copy(
-                    blueTickVideosWatched = next,
-                    creatorCoins = _settingsState.value.creatorCoins + 100
-                )
-                if (next >= 2) {
-                    showToast("🎉 बधाई! 2 वीडियो देखे गए — आधिकारिक ब्लू टिक (Official Blue Tick) अनलॉक!")
-                } else {
-                    showToast("▶️ पहला 4K वीडियो देखा गया (1/2)! 1 और वीडियो देखकर ब्लू टिक पाएं।")
-                }
-            } else {
-                showToast("आधिकारिक ब्लू टिक पहले से सक्रिय है!")
-            }
-        }
-    }
-
-    fun boostFollowers() = watchRewardedForCoins()
-
-    fun boostFreeFireLikes() = watchRewardedForCoins()
-
     private val _freeFireUid = MutableStateFlow("")
     val freeFireUid: StateFlow<String> = _freeFireUid.asStateFlow()
 
@@ -396,80 +328,20 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
         showToast("🎮 Free Fire UID Saved: ${_freeFireUid.value}")
     }
 
-    /** No follower or Free Fire like service is connected, so the reward is coins only. */
-    private fun watchRewardedForCoins() {
-        adMobManager.showRewardedVideoAd { earned ->
-            _settingsState.value = _settingsState.value.copy(
-                creatorCoins = _settingsState.value.creatorCoins + earned
-            )
-            showToast("+$earned coins मिले। Followers/Likes भेजने की सेवा अभी जुड़ी नहीं है।")
-        }
-    }
-
-    fun watchAdForFreeFireUidBoost(targetUid: String? = null) {
-        targetUid?.takeIf { it.isNotBlank() }?.let { _freeFireUid.value = it.trim() }
-        watchRewardedForCoins()
-    }
-
-    fun watchClipForFiveFollowers() = watchRewardedForCoins()
-
-    /**
-     * Supabase profile & AdMob logic for 3D Dangerous Badge:
-     * 1. Automatic unlock if user hits 50 Frequency (followers >= 50L) or VIP admin.
-     * 2. Video-reward counter: 1 ad = 3 days unlock, 2 ads = 6 days, 10 ads = 1 month (30 days).
-     * 3. Saves real timestamp expiry securely in Firestore so it automatically disappears
-     *    when time is up unless they watch more AdMob ads.
-     */
-    fun isDangerousBadgeUnlocked(): Boolean {
+    fun watchBlueTickProgressAd(onProgressUpdated: (Int) -> Unit) {
         val user = _currentUser.value
-        if (user.isVipAdmin || user.rawFollowers >= 50L) return true
-        return _settingsState.value.dangerousBadgeExpiryTimestamp > System.currentTimeMillis()
-    }
-
-    fun isDangerousBadgePermanentlyUnlocked(): Boolean {
-        val user = _currentUser.value
-        return user.isVipAdmin || user.rawFollowers >= 50L
-    }
-
-    fun watchAdForDangerousBadge(daysToAdd: Int, batchCount: Int) {
-        adMobManager.showRewardedVideoAd { earnedCoins ->
-            val now = System.currentTimeMillis()
-            val currentExpiry = _settingsState.value.dangerousBadgeExpiryTimestamp
-            val additionalMillis = daysToAdd * 24L * 60L * 60L * 1000L
-            val newExpiry = if (currentExpiry > now) currentExpiry + additionalMillis else now + additionalMillis
-            val newAdsWatched = _settingsState.value.dangerousBadgeAdsWatched + batchCount
-
-            _settingsState.value = _settingsState.value.copy(
-                dangerousBadgeExpiryTimestamp = newExpiry,
-                dangerousBadgeAdsWatched = newAdsWatched,
-                creatorCoins = _settingsState.value.creatorCoins + earnedCoins
-            )
-
-            // Secure server-side Supabase profile synchronization
-            syncDangerousBadgeToFirestore(
-                expiry = newExpiry,
-                adsCount = newAdsWatched,
-                isUnlocked = true,
-                reason = "ADMOB_REWARD_PASS_${daysToAdd}_DAYS"
-            )
-
-            showToast("🔥 3D Dangerous Badge +$daysToAdd दिन के लिए अनलॉक हो गया!")
+        if (user.isVerified) {
+            showToast("This account is already verified.")
+            return
         }
-    }
-
-    fun syncDangerousBadgeToFirestore(
-        expiry: Long,
-        adsCount: Int,
-        isUnlocked: Boolean,
-        reason: String
-    ) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val user = _currentUser.value
-            com.example.data.remote.CloudRepository.syncProfile(
-                user.id, user.username, user.fullName, user.email, user.avatarUrl, user.bio,
-                user.deviceId, user.rawFollowers, user.rawFollowing, user.rawPosts, if (user.isVerified) 1 else 0
-            )
-        }
+        adManager.showBlueTickProgressAd(
+            userId = user.id,
+            callActive = callManager.callState.value.isInCall,
+            onProgressUpdated = { progress ->
+                showToast("Completed ad recorded: blue-tick progress $progress. This does not grant verification.")
+                onProgressUpdated(progress)
+            }
+        )
     }
 
     fun setPhotoLightLevel(level: Float) {
@@ -516,6 +388,10 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
         applyProfiles = { list -> applyRemoteProfiles(list) },
         applyReels = { list -> repository.upsertCloudReels(list) }
     )
+
+    init {
+        callManager.callingConfigProvider = { cloud.config.value }
+    }
 
     private suspend fun applyMyRemoteProfile(rp: com.example.data.remote.RemoteProfile, applyFollowers: Boolean) {
         val me = _currentUser.value
@@ -589,12 +465,14 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         authPrefs().edit().putString("pkce_verifier", verifier).apply()
+        _isAuthLoading.value = true
         try {
             getApplication<Application>().startActivity(
                 android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url))
                     .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
             )
         } catch (e: android.content.ActivityNotFoundException) {
+            _isAuthLoading.value = false
             _authError.value = "कोई browser नहीं मिला"
         }
     }
@@ -611,25 +489,51 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             _isAuthLoading.value = true
             _authError.value = null
-            SupabaseClient.exchangeCode(code, verifier).onSuccess { account ->
-                val providers = account.optJSONObject("app_metadata")?.optJSONArray("providers")
-                val isGoogle = providers != null && (0 until providers.length()).any { providers.optString(it) == "google" }
-                val name = account.optJSONObject("user_metadata")?.optString("full_name")
-                val user = repository.getOrCreateUser(
-                    account.optString("email"), name,
-                    verified = isGoogle, authId = account.optString("id").ifBlank { null }
-                )
-                _currentUser.value = user
-                _currentScreen.value = "feed"
-                if (user.isVipAdmin) cloud.verifyAndSaveAdminToken("")
-                cloud.refreshNow()
-                showToast(if (user.isVipAdmin) "👑 VIP Admin सत्यापित" else "स्वागत है ${user.fullName}")
-            }.onFailure {
-                _authError.value = it.message
-                showToast("❌ Google Sign-In विफल: ${it.message}")
+            try {
+                SupabaseClient.exchangeCode(code, verifier)
+                    .onSuccess { activateGoogleAccount(it) }
+                    .onFailure {
+                        _authError.value = it.message
+                        showToast("❌ Google Sign-In विफल: ${it.message}")
+                    }
+            } finally {
+                _isAuthLoading.value = false
             }
-            _isAuthLoading.value = false
         }
+    }
+
+    private suspend fun activateGoogleAccount(account: org.json.JSONObject) {
+        val metadata = account.optJSONObject("app_metadata")
+        val providers = metadata?.optJSONArray("providers")
+        val isGoogle = metadata?.optString("provider") == "google" ||
+            (providers != null && (0 until providers.length()).any { providers.optString(it) == "google" })
+        val email = account.optString("email").trim()
+        val authId = account.optString("id").trim()
+        if (!isGoogle || email.isBlank() || authId.isBlank()) {
+            SupabaseClient.clearSession()
+            _authError.value = "Google की verified account details प्राप्त नहीं हुईं।"
+            return
+        }
+        val userMetadata = account.optJSONObject("user_metadata")
+        val name = userMetadata?.optString("full_name")?.ifBlank { userMetadata.optString("name") }
+        val avatar = userMetadata?.optString("avatar_url")?.ifBlank { userMetadata.optString("picture") }.orEmpty()
+        val user = repository.getOrCreateUser(
+            email = email,
+            fullName = name,
+            verified = true,
+            authId = authId,
+            avatarUrl = avatar
+        )
+        clearTranslationState()
+        _currentUser.value = user
+        _currentScreen.value = "feed"
+        CloudRepository.fetchMySettings()
+            .onSuccess { _settingsState.value = it }
+            .onFailure { showToast("Settings Supabase से लोड नहीं हुईं: ${it.message ?: "अनुरोध विफल"}") }
+        syncMyFollowGraph()
+        if (user.isVipAdmin) cloud.verifyAdminAuthorization()
+        cloud.refreshNow()
+        showToast(if (user.isVipAdmin) "👑 Supabase Admin सत्यापित" else "स्वागत है ${user.fullName}")
     }
 
     private fun authPrefs() =
@@ -769,18 +673,6 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun loginWithInstagram(handle: String, onSuccess: () -> Unit) {
-        viewModelScope.launch {
-            _isAuthLoading.value = true
-            val cleanHandle = handle.trim().removePrefix("@").ifEmpty { "insta_creator" }
-            val user = repository.getOrCreateUser("$cleanHandle@instagram.zentro", cleanHandle)
-            _currentUser.value = user
-            _isAuthLoading.value = false
-            showToast("📸 Instagram Graph API Verified! Connected as @$cleanHandle")
-            onSuccess()
-        }
-    }
-
     fun resetPasswordWithSecurityAnswer(
         username: String,
         answer: String,
@@ -809,8 +701,9 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
     fun logout() {
         viewModelScope.launch {
             SupabaseClient.clearSession()
-            cloud.forgetAdminToken()
+            cloud.clearAdminAuthorization()
             authPrefs().edit().clear().apply()
+            clearTranslationState()
             // Drop everything held in memory for the signed-out user
             _settingsState.value = AccountSettingsState()
             _privateVaultState.value = PrivateVaultState()
@@ -818,7 +711,7 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
             _isChatUnlocked.value = false
             _userSearchQuery.value = ""
             _freeFireUid.value = ""
-            agoraManager.endCall()
+            callManager.endCall()
             _activeChatSession.value = null
             _currentUser.value = User.createGuestProfile()
             _authError.value = null
@@ -902,7 +795,7 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
 
     fun unlockChatWithPin(pin: String): Boolean {
         val expected = _activeChatSession.value?.customPin ?: "1234"
-        return if (pin == expected || pin == "1234") {
+        return if (pin == expected) {
             _isCamouflageActive.value = false
             _isChatUnlocked.value = true
             showToast("Secure Chat Decrypted via PIN.")
@@ -911,12 +804,6 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
             showToast("Invalid Security PIN.")
             false
         }
-    }
-
-    fun unlockChatWithVoice() {
-        _isCamouflageActive.value = false
-        _isChatUnlocked.value = true
-        showToast("Voice Print Verified: Chat Restored!")
     }
 
     fun dismissCamouflage() {
@@ -964,12 +851,19 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
         val me = _currentUser.value
         if (target.id == me.id) return
         viewModelScope.launch {
-            val result = repository.toggleFollowEdge(me.id, target.id)
-            result.me?.let { _currentUser.value = it }
-            if (result.nowFollowing) {
-                val theyFollowMe = target.id in followerIds.value
+            val shouldFollow = target.id !in followingIds.value
+            val result = CloudRepository.setMyFollow(target.id, shouldFollow)
+            if (result.isFailure) {
+                showToast("Follow Supabase में सेव नहीं हुआ: ${result.exceptionOrNull()?.message ?: "अनुरोध विफल"}")
+                return@launch
+            }
+            val remoteStatus = result.getOrThrow()
+            val localResult = repository.setFollowEdge(me.id, target.id, remoteStatus.isFollowing)
+            localResult.me?.let { _currentUser.value = it }
+            repository.setFollowEdge(target.id, me.id, remoteStatus.followsMe)
+            if (remoteStatus.isFollowing) {
                 showToast(
-                    if (theyFollowMe) "🎉 You and ${target.fullName} follow each other. Chat & calls unlocked!"
+                    if (remoteStatus.isMutual) "🎉 You and ${target.fullName} follow each other. Chat & calls unlocked!"
                     else "Followed ${target.fullName}. Chat unlocks when they follow you back."
                 )
             } else {
@@ -990,6 +884,76 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
             }
             toggleFollow(other)
         }
+    }
+
+    fun isMutualFollow(session: ChatSession): Boolean {
+        val handle = session.participantHandle.trim().removePrefix("@").lowercase()
+        val target = allUsers.value.firstOrNull {
+            it.username.lowercase() == handle || it.fullName.equals(session.participantName, ignoreCase = true)
+        } ?: return false
+        return target.id in followingIds.value && target.id in followerIds.value
+    }
+
+    private suspend fun syncMyFollowGraph() {
+        val userId = _currentUser.value.id
+        CloudRepository.fetchMyFollowGraph()
+            .onSuccess { graph -> repository.replaceFollowGraph(userId, graph.followingIds, graph.followerIds) }
+            .onFailure { showToast("Follow सूची Supabase से लोड नहीं हुई: ${it.message ?: "अनुरोध विफल"}") }
+    }
+
+    fun refreshMyFollowGraph() {
+        viewModelScope.launch { syncMyFollowGraph() }
+    }
+
+    fun verifyMutualFollowForCall(
+        peerName: String,
+        isVideo: Boolean,
+        peerHandle: String = "",
+        onAllowed: (User) -> Unit
+    ) {
+        viewModelScope.launch {
+            val callLabel = if (isVideo) "वीडियो कॉल" else "ऑडियो कॉल"
+            val handle = peerHandle.trim().removePrefix("@").lowercase()
+            val target = allUsers.value.firstOrNull {
+                (handle.isNotBlank() && it.username.equals(handle, ignoreCase = true)) ||
+                    it.fullName.equals(peerName, ignoreCase = true) ||
+                    it.username.equals(peerName.removePrefix("@"), ignoreCase = true)
+            }
+            if (target == null) {
+                showToast("$callLabel नहीं हो सकती: Supabase प्रोफ़ाइल नहीं मिली।")
+                return@launch
+            }
+            val verified = CloudRepository.verifyMutualFollow(target.id)
+            if (verified.isFailure) {
+                showToast("$callLabel लॉक है: Follow स्थिति सत्यापित नहीं हो सकी।")
+            } else if (verified.getOrThrow()) {
+                onAllowed(target)
+            } else {
+                showToast("$callLabel लॉक है: आप दोनों को एक-दूसरे को Follow करना होगा।")
+            }
+        }
+    }
+
+    private suspend fun verifyMutualFollowForSession(session: ChatSession): Boolean {
+        val handle = session.participantHandle.trim().removePrefix("@").lowercase()
+        val target = allUsers.value.firstOrNull {
+            it.username.equals(handle, ignoreCase = true) ||
+                it.fullName.equals(session.participantName, ignoreCase = true)
+        }
+        if (target == null) {
+            showToast("यह चैट उपलब्ध नहीं है: Supabase प्रोफ़ाइल नहीं मिली।")
+            return false
+        }
+        val result = CloudRepository.verifyMutualFollow(target.id)
+        if (result.isFailure) {
+            showToast("चैट लॉक है: Follow स्थिति सत्यापित नहीं हो सकी।")
+            return false
+        }
+        if (!result.getOrThrow()) {
+            showToast("चैट लॉक है: आप दोनों को एक-दूसरे को Follow करना होगा।")
+            return false
+        }
+        return true
     }
 
     /** Find the user behind a chat handle (e.g. "@zoyamirza"). */
@@ -1053,18 +1017,21 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
 
     /** Sends a gallery photo/video into a chat: uploaded to Cloudinary first, so the message holds a real https URL. */
     fun uploadAndSendChatMedia(sessionId: String, uri: Uri, title: String = "Chat Photo/Video") {
-        if (!cloudinary.isConfigured) {
-            // No cloud storage available: send it from this phone as before, quietly.
-            sendMediaMessage(sessionId, uri.toString(), title)
-            return
-        }
-        showToast("☁️ अपलोड हो रहा है...")
-        uploadToCloudinary(uri, "zentro/chat") { result ->
-            result.onSuccess {
-                sendMediaMessage(sessionId, it.secureUrl, title)
-                showToast("☁️ अपलोड होकर चैट में भेजा गया")
-            }.onFailure {
-                showToast("❌ अपलोड नहीं हो पाया। इंटरनेट जाँचकर फिर कोशिश करें।")
+        viewModelScope.launch {
+            val session = repository.getChatSessionById(sessionId) ?: return@launch
+            if (!verifyMutualFollowForSession(session)) return@launch
+            if (!cloudinary.isConfigured) {
+                showToast("चैट मीडिया अपलोड के लिए Cloudinary सेटअप आवश्यक है।")
+                return@launch
+            }
+            showToast("☁️ अपलोड हो रहा है...")
+            uploadToCloudinary(uri, "zentro/chat") { result ->
+                result.onSuccess {
+                    sendMediaMessage(sessionId, it.secureUrl, title)
+                    showToast("☁️ अपलोड होकर चैट में भेजा गया")
+                }.onFailure {
+                    showToast("❌ अपलोड नहीं हो पाया। इंटरनेट जाँचकर फिर कोशिश करें।")
+                }
             }
         }
     }
@@ -1080,6 +1047,8 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
 
     fun sendMediaMessage(sessionId: String, mediaUrl: String, title: String = "Chat Photo/Video") {
         viewModelScope.launch {
+            val session = repository.getChatSessionById(sessionId) ?: return@launch
+            if (!verifyMutualFollowForSession(session)) return@launch
             repository.sendMediaMessage(sessionId, mediaUrl)
             // Auto-save sent/received media into Settings Private Vault (User Requirement)
             addMediaToPrivateVault(
@@ -1106,17 +1075,16 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
         _privateVaultState.value = _privateVaultState.value.copy(
             items = listOf(newItem) + currentItems
         )
-        showToast("📁 प्राइवेट फाइल: फोटो/वीडियो सेटिंग्स के गुप्त वॉल्ट में सुरक्षित सेव हो गया!")
+        showToast("Added to the in-memory vault. This item is not encrypted or saved across app restarts.")
     }
 
     fun unlockPrivateVault(credential: String = ""): Boolean {
         val state = _privateVaultState.value
         val success = when (state.lockType) {
-            LockType.PIN -> credential == state.pinCode || credential == "1234"
-            LockType.PATTERN -> true // pattern validated in UI
-            LockType.FACE -> true // Face ID scan simulated
-            LockType.FINGERPRINT -> true // Biometric scan simulated
+            LockType.PIN -> credential.isNotBlank() && credential == state.pinCode
+            LockType.PATTERN, LockType.FACE, LockType.FINGERPRINT -> false
         }
+
         if (success) {
             _privateVaultState.value = _privateVaultState.value.copy(isUnlocked = true)
             showToast("🔓 प्राइवेट वॉल्ट अनलॉक हो गया!")
@@ -1125,6 +1093,17 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
             showToast("❌ गलत पिन या लॉक! वॉल्ट लॉक है।")
             return false
         }
+    }
+
+    fun unlockPrivateVaultPattern(pattern: List<Int>): Boolean {
+        val state = _privateVaultState.value
+        if (state.lockType != LockType.PATTERN || pattern != state.patternCode) {
+            showToast("Incorrect pattern. The vault remains locked.")
+            return false
+        }
+        _privateVaultState.value = state.copy(isUnlocked = true)
+        showToast("Private vault unlocked.")
+        return true
     }
 
     fun lockPrivateVault() {
@@ -1139,7 +1118,7 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setPrivateVaultPin(newPin: String) {
         _privateVaultState.value = _privateVaultState.value.copy(pinCode = newPin)
-        showToast("🔑 प्राइवेट वॉल्ट का नया पिन '$newPin' सेट किया गया!")
+        showToast("Private vault PIN updated.")
     }
 
     fun setPrivateVaultPattern(pattern: List<Int>) {
@@ -1159,8 +1138,7 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun unlockChatWithPattern(pattern: List<Int>): Boolean {
-        // Any 4+ node pattern or matching pattern unlocks
-        if (pattern.size >= 4) {
+        if (pattern == _chatCustomPattern.value) {
             _isCamouflageActive.value = false
             _isChatUnlocked.value = true
             showToast("💠 Pattern Verified: चैट अनलॉक हो गई!")
@@ -1171,23 +1149,20 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun unlockChatWithFace(): Boolean {
-        _isCamouflageActive.value = false
-        _isChatUnlocked.value = true
-        showToast("👤 Face Lock Verified! चैट अनलॉक हो गई।")
-        return true
+        showToast("Face authentication is not configured. Chat remains locked.")
+        return false
     }
 
     fun unlockChatWithFingerprint(): Boolean {
-        _isCamouflageActive.value = false
-        _isChatUnlocked.value = true
-        showToast("👆 Fingerprint Verified! चैट अनलॉक हो गई।")
-        return true
+        showToast("Fingerprint authentication is not configured. Chat remains locked.")
+        return false
     }
 
     fun sendVoiceMessage(sessionId: String) {
         viewModelScope.launch {
-            repository.sendVoiceMessage(sessionId)
-            showToast("🎙️ वॉयस मैसेज भेजा गया!")
+            val session = repository.getChatSessionById(sessionId) ?: return@launch
+            if (!verifyMutualFollowForSession(session)) return@launch
+            showToast("Voice recording and secure upload are not configured. Nothing was sent.")
         }
     }
 
@@ -1195,31 +1170,80 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
         val session = _activeChatSession.value ?: return
         val text = com.example.util.BadWordFilter.mask(rawText)
         if (text != rawText) showToast("⚠️ अपशब्द हटा दिए गए")
+        val isAiChat = session.id == "chat_gemini_ai" ||
+            session.id == "chat_faceswap_ai" ||
+            session.participantHandle.contains("ai", ignoreCase = true) ||
+            session.participantName.contains("gemini", ignoreCase = true)
+
         viewModelScope.launch {
+            if (!isAiChat && !verifyMutualFollowForSession(session)) return@launch
             repository.sendMessage(session.id, text, isFromMe = true)
-
-            // Trigger real Gemini AI if chatting with Gemini or AI Face-Swap Studio
-            val isAiChat = session.id == "chat_gemini_ai" ||
-                    session.id == "chat_faceswap_ai" ||
-                    session.participantHandle.contains("ai", ignoreCase = true) ||
-                    session.participantName.contains("gemini", ignoreCase = true)
-
             if (isAiChat) {
                 _isGeminiTyping.value = true
                 val history = repository.getMessagesForSession(session.id).firstOrNull().orEmpty().map {
                     Pair(it.content, it.isFromMe)
                 }
-
-                fun unsendChatMessage(messageId: String) {
-                    viewModelScope.launch {
-                        repository.unsendMessage(messageId)
-                        showToast("संदेश सभी के लिए हटा दिया गया")
-                    }
-                }
                 val result = geminiService.generateChatResponse(userPrompt = text, chatHistory = history)
+                result.onSuccess { repository.sendMessage(session.id, it, isFromMe = false) }
+                    .onFailure { showToast("AI सेवा उपलब्ध नहीं है: ${it.message ?: "अनुरोध विफल"}") }
                 _isGeminiTyping.value = false
-                val reply = result.getOrElse { "✨ Gemini: " + (it.message ?: "सेवा अस्थायी रूप से अनुपलब्ध है।") }
-                repository.sendMessage(session.id, reply, isFromMe = false)
+            }
+        }
+    }
+
+    fun unsendChatMessage(messageId: String) {
+        viewModelScope.launch {
+            repository.unsendMessage(messageId)
+        }
+    }
+
+    fun translationKey(messageId: String, targetLanguage: String): String = "$targetLanguage::$messageId"
+
+    private fun clearTranslationState() {
+        translationGeneration += 1
+        _messageTranslations.value = emptyMap()
+        _translatingMessageIds.value = emptySet()
+        _translationError.value = null
+    }
+
+    fun translateMessages(messages: List<ChatMessage>, targetLanguage: String, force: Boolean = false) {
+        if (targetLanguage !in setOf("en", "hi", "ur", "ar", "es", "fr")) return
+        val requestGeneration = translationGeneration
+        val inFlight = _translatingMessageIds.value
+        val candidates = messages
+            .filter { it.content.isNotBlank() && it.mediaUrl == null }
+            .filterNot { translationKey(it.id, targetLanguage) in inFlight }
+            .filter { force || translationKey(it.id, targetLanguage) !in _messageTranslations.value }
+        if (candidates.isEmpty()) return
+
+        val messageIds = candidates.map { it.id }.toSet()
+        _translatingMessageIds.value = inFlight + messageIds
+        _translationError.value = null
+        viewModelScope.launch {
+            try {
+                if (requestGeneration != translationGeneration) return@launch
+                for (batch in candidates.chunked(25)) {
+                    val result = CloudRepository.translateMessages(
+                        batch.map { it.id to it.content },
+                        targetLanguage,
+                        force
+                    )
+                    if (result.isFailure) {
+                        if (requestGeneration == translationGeneration) {
+                            _translationError.value = result.exceptionOrNull()?.message
+                                ?: "Translation service is unavailable"
+                        }
+                        return@launch
+                    }
+                    if (requestGeneration != translationGeneration) return@launch
+                    val translations = result.getOrThrow()
+                    _messageTranslations.value = _messageTranslations.value +
+                        translations.mapKeys { (id, _) -> translationKey(id, targetLanguage) }
+                }
+            } finally {
+                if (requestGeneration == translationGeneration) {
+                    _translatingMessageIds.value = _translatingMessageIds.value - messageIds
+                }
             }
         }
     }
@@ -1230,9 +1254,9 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
             _isGeminiTyping.value = true
             repository.sendMessage(session.id, "✨ [Gemini AI Request]: $prompt", isFromMe = true)
             val result = geminiService.generateChatResponse(userPrompt = prompt)
+            result.onSuccess { repository.sendMessage(session.id, it, isFromMe = false) }
+                .onFailure { showToast("AI सेवा उपलब्ध नहीं है: ${it.message ?: "अनुरोध विफल"}") }
             _isGeminiTyping.value = false
-            val reply = result.getOrElse { "✨ Gemini: " + (it.message ?: "Request failed") }
-            repository.sendMessage(session.id, reply, isFromMe = false)
         }
     }
 
@@ -1247,6 +1271,10 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
         val total = reels.value.size
         if (total > 0) {
             _currentReelIndex.value = (_currentReelIndex.value + 1) % total
+            adManager.onReelAdvanced(
+                currentScreen = _currentScreen.value,
+                callActive = callManager.callState.value.isInCall
+            )
         }
     }
 
@@ -1286,12 +1314,19 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
     fun updateSettings(transform: (AccountSettingsState) -> AccountSettingsState) {
         val updated = transform(_settingsState.value)
         _settingsState.value = updated
-        speechManager.isVoiceMatchSecurityEnabled = updated.voiceMatchSecurityEnabled
-        speechManager.isOwnerVoiceEnrolled = updated.isOwnerVoiceEnrolled
         if (updated.voiceReelsScrollEnabled || updated.voicePanicLockEnabled) {
             speechManager.startListening()
         } else {
             speechManager.stopListening()
+        }
+        val userId = _currentUser.value.id
+        if (SupabaseClient.currentUserId != userId) {
+            showToast("Settings cloud में save नहीं हुईं: Supabase sign-in आवश्यक है।")
+            return
+        }
+        viewModelScope.launch {
+            CloudRepository.saveMySettings(updated)
+                .onFailure { showToast("Settings Supabase में save नहीं हुईं: ${it.message ?: "अनुरोध विफल"}") }
         }
     }
 
@@ -1304,7 +1339,7 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
 
     fun isUserAdmin(): Boolean {
         val user = _currentUser.value
-        return user.isVipAdmin
+        return user.isVipAdmin && cloud.adminVerified.value
     }
 
     fun adminBanUser(userId: String, username: String) {
@@ -1323,7 +1358,7 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
 
     fun adminUpdateUserCounts(userId: String, newFaction: Long, newFellows: Long, newFeats: Long) {
         if (!isUserAdmin()) return
-        if (userId == _currentUser.value.id || userId == "vip_admin_naushad") {
+        if (userId == _currentUser.value.id) {
             val updated = _currentUser.value.copy(
                 rawFollowers = newFaction,
                 followersDisplay = User.formatFollowers(newFaction),
@@ -1384,7 +1419,7 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
         _faceSwapState.value = _faceSwapState.value.copy(deviceGalleryPhotos = photos)
     }
 
-    fun proceedToAdGate() {
+    fun showUnavailableFaceSwap() {
         val current = _faceSwapState.value
         if (current.selectedTemplate == null) {
             showToast("कृपया पहले एक वीडियो टेम्पलेट चुनें!")
@@ -1394,96 +1429,12 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
             showToast("कृपया अपना फोटो अपलोड करें या एक सैंपल चेहरा चुनें!")
             return
         }
-        _faceSwapState.value = current.copy(currentStep = FaceSwapStep.WATCH_AD_GATE)
-    }
-
-    /**
-     * AdMob Rewarded Video Ad Workflow:
-     * Video generation is locked behind a Rewarded Ad.
-     * Checks if user fully watched the ad, and only then triggers neural generation!
-     */
-    fun triggerRewardedAdAndGenerateVideo() {
-        val current = _faceSwapState.value
-        if (current.selectedTemplate == null) {
-            showToast("कृपया पहले एक टेम्पलेट चुनें")
-            return
-        }
-        // Open the interactive AdMob Rewarded Video Ad player overlay
-        _faceSwapState.value = current.copy(showAdDialog = true)
-    }
-
-    fun dismissRewardedAdEarly() {
-        _faceSwapState.value = _faceSwapState.value.copy(showAdDialog = false)
-        showToast("⚠️ Ad बंद किया गया: 4K वीडियो रेंडरिंग के लिए विज्ञापन पूरा देखना अनिवार्य है।")
-    }
-
-    fun completeRewardedAdAndStartRender() {
-        val current = _faceSwapState.value
-        val template = current.selectedTemplate ?: return
-
-        // Verify and reward coins through AdMobManager
-        adMobManager.showRewardedVideoAd { earnedCoins ->
-            _faceSwapState.value = _faceSwapState.value.copy(
-                isAdWatched = true,
-                showAdDialog = false,
-                currentStep = FaceSwapStep.PROCESSING,
-                isProcessing = true,
-                processingProgress = 0.05f,
-                processingStage = "Connecting Cloud GPU Tensor Cores..."
-            )
-            showToast("🎁 Rewarded Ad Completed! +$earnedCoins Render Coins. Starting 4K Face-Swap...")
-            startNeuralFaceSwapProcessing(template)
-        }
-    }
-
-    private fun startNeuralFaceSwapProcessing(template: FaceSwapTemplate) {
-        viewModelScope.launch {
-            val stages = listOf(
-                Pair(0.20f, "Scanning 468 3D Facial Landmarks & Symmetry..."),
-                Pair(0.45f, "Aligning Neural Deep Fake Synthesis Mesh to ${template.characterRole}..."),
-                Pair(0.72f, "Blending 4K Skin Shaders & Dynamic Lighting Invariant..."),
-                Pair(0.92f, "Encoding 60FPS Video Stream with Spatial Audio Lip-Sync..."),
-                Pair(1.00f, "4K Neural Face-Swap Video Generated Successfully!")
-            )
-
-            for ((progress, stageText) in stages) {
-                _faceSwapState.value = _faceSwapState.value.copy(
-                    processingProgress = progress,
-                    processingStage = stageText
-                )
-                kotlinx.coroutines.delay(750)
-            }
-
-            val resultVideo = GeneratedFaceSwapVideo(
-                id = "fsv_${System.currentTimeMillis()}",
-                templateId = template.id,
-                templateTitle = template.title,
-                characterRole = template.characterRole,
-                sourcePhotoUri = _faceSwapState.value.selectedUserPhotoUri?.toString(),
-                sampleAvatarRes = _faceSwapState.value.selectedSampleAvatarRes,
-                previewDrawableRes = template.thumbnailDrawableRes,
-                renderCoinsEarned = 50
-            )
-
-            val updatedRecent = listOf(resultVideo) + _faceSwapState.value.recentCreations.take(5)
-
-            _faceSwapState.value = _faceSwapState.value.copy(
-                isProcessing = false,
-                currentStep = FaceSwapStep.RESULT_PREVIEW,
-                generatedVideo = resultVideo,
-                recentCreations = updatedRecent,
-                isDownloaded = false
-            )
-
-            showToast("✨ AI Video Face-Swap पूर्ण हुआ! अपनी 4K वीडियो देखें।")
-        }
+        _faceSwapState.value = current.copy(currentStep = FaceSwapStep.SERVICE_UNAVAILABLE)
+        showToast("Face-swap सेवा configure नहीं है। कोई fake result या reward नहीं बनाया गया।")
     }
 
     fun downloadFaceSwapVideo() {
-        val current = _faceSwapState.value
-        if (current.generatedVideo == null) return
-        _faceSwapState.value = current.copy(isDownloaded = true)
-        showToast("📥 4K Video Saved to Gallery / Movies folder! (Watermark-Free)")
+        showToast("Face-swap सेवा configure नहीं है। डाउनलोड करने के लिए कोई वीडियो उपलब्ध नहीं है।")
     }
 
     fun resetFaceSwapFlow() {
@@ -1505,9 +1456,15 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
         when (current.currentStep) {
             FaceSwapStep.SELECT_TEMPLATE -> navigateTo("feed")
             FaceSwapStep.UPLOAD_PHOTO -> _faceSwapState.value = current.copy(currentStep = FaceSwapStep.SELECT_TEMPLATE)
-            FaceSwapStep.WATCH_AD_GATE -> _faceSwapState.value = current.copy(currentStep = FaceSwapStep.UPLOAD_PHOTO)
+            FaceSwapStep.SERVICE_UNAVAILABLE -> _faceSwapState.value = current.copy(currentStep = FaceSwapStep.UPLOAD_PHOTO)
             FaceSwapStep.PROCESSING -> Unit
             FaceSwapStep.RESULT_PREVIEW -> _faceSwapState.value = current.copy(currentStep = FaceSwapStep.SELECT_TEMPLATE)
         }
+    }
+
+    override fun onCleared() {
+        callManager.endCall()
+        speechManager.stopListening()
+        super.onCleared()
     }
 }

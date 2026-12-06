@@ -22,7 +22,6 @@ import androidx.compose.ui.unit.sp
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.AppGate
 import com.example.ui.viewmodel.CloudController
-import kotlinx.coroutines.launch
 
 /** Full-screen, non-dismissible screens shown instead of the app. Back button is swallowed. */
 @Composable
@@ -63,40 +62,15 @@ fun SystemGateHost(gate: AppGate, cloud: CloudController) {
 
 @Composable
 private fun MaintenanceScreen(message: String, cloud: CloudController) {
-    var taps by remember { mutableIntStateOf(0) }
-    var showToken by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
     GateLayout(
         icon = Icons.Default.Build, tint = ZentroGold, title = "Maintenance",
         message = message.ifBlank { "ऐप पर मेंटेनेंस चल रहा है। कृपया कुछ देर बाद आएँ।" },
         footer = "",
-        iconModifier = Modifier.clickable { taps++; if (taps >= 5) { taps = 0; showToken = true } }
+        iconModifier = Modifier
     ) {
         OutlinedButton(onClick = { cloud.refreshNow() }, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)) {
             Text("दोबारा जाँचें", color = Color.White)
         }
-    }
-    if (showToken) {
-        var token by remember { mutableStateOf("") }
-        var err by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showToken = false },
-            title = { Text("Admin Token") },
-            text = {
-                Column {
-                    OutlinedTextField(token, { token = it }, singleLine = true, label = { Text("Token") })
-                    if (err.isNotBlank()) Text(err, color = ZentroNeonPink, fontSize = 12.sp)
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    scope.launch {
-                        if (cloud.verifyAndSaveAdminToken(token)) showToken = false else err = "गलत token"
-                    }
-                }) { Text("Verify") }
-            },
-            dismissButton = { TextButton(onClick = { showToken = false }) { Text("Cancel") } }
-        )
     }
 }
 

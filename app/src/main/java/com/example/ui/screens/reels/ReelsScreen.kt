@@ -287,7 +287,7 @@ fun ReelsScreen(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Quick Voice Command Trigger Simulators (for easy testing without headset)
+            // Manual reel navigation controls.
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
@@ -295,34 +295,24 @@ fun ReelsScreen(
             ) {
                 TextButton(
                     onClick = {
-                        if (settings.voiceReelsScrollEnabled) {
-                            viewModel.previousReel()
-                            viewModel.showToast("Voice Sim: 'reel neeche karo' / 'scroll down'")
-                        } else {
-                            viewModel.showToast("⚠️ Voice Reels Scroll बंद है! सेटिंग्स में जाकर इसे ऑन करें।")
-                        }
+                        viewModel.previousReel()
                     },
-                    modifier = Modifier.testTag("voice_scroll_down_button"),
+                    modifier = Modifier.testTag("reel_previous_button"),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                 ) {
-                    Text("↓ Reel Neeche", fontSize = 11.sp, color = if (settings.voiceReelsScrollEnabled) ZentroCyan else Color.Gray)
+                    Text("↓ Previous reel", fontSize = 11.sp, color = ZentroCyan)
                 }
 
                 Spacer(modifier = Modifier.width(4.dp))
 
                 TextButton(
                     onClick = {
-                        if (settings.voiceReelsScrollEnabled) {
-                            viewModel.nextReel()
-                            viewModel.showToast("Voice Sim: 'reel upar karo' / 'scroll up'")
-                        } else {
-                            viewModel.showToast("⚠️ Voice Reels Scroll बंद है! सेटिंग्स में जाकर इसे ऑन करें।")
-                        }
+                        viewModel.nextReel()
                     },
-                    modifier = Modifier.testTag("voice_scroll_up_button"),
+                    modifier = Modifier.testTag("reel_next_button"),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                 ) {
-                    Text("↑ Reel Upar", fontSize = 11.sp, color = if (settings.voiceReelsScrollEnabled) ZentroGold else Color.Gray)
+                    Text("↑ Next reel", fontSize = 11.sp, color = ZentroGold)
                 }
             }
         }

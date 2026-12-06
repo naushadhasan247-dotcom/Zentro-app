@@ -35,6 +35,7 @@ private val CardBorder = Color(0xFF1F263B)
 fun AdminControlPanelScreen(viewModel: ZentroViewModel, onBack: () -> Unit) {
     val cloud = viewModel.cloud
     val verified by cloud.adminVerified.collectAsState()
+    val currentUser by viewModel.currentUser.collectAsState()
 
     Scaffold(
         topBar = {
@@ -42,13 +43,10 @@ fun AdminControlPanelScreen(viewModel: ZentroViewModel, onBack: () -> Unit) {
                 title = {
                     Column {
                         Text("👑 VIP ADMIN PANEL", fontSize = 14.sp, fontWeight = FontWeight.Black, color = Color.White)
-                        Text("Root: ${User.VIP_EMAIL}", fontSize = 10.sp, color = ZentroGold)
+                        Text(currentUser.email, fontSize = 10.sp, color = ZentroGold)
                     }
                 },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = Color.White) } },
-                actions = {
-                    if (verified) TextButton(onClick = { cloud.forgetAdminToken() }) { Text("Logout", color = ZentroNeonPink, fontSize = 12.sp) }
-                },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF0A0A0A))
             )
         },
@@ -56,12 +54,12 @@ fun AdminControlPanelScreen(viewModel: ZentroViewModel, onBack: () -> Unit) {
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad)) {
             when {
-                !viewModel.isUserAdmin() -> Notice("ACCESS DENIED", "यह स्क्रीन सिर्फ़ रूट एडमिन (${User.VIP_EMAIL}) के लिए है।")
+                !currentUser.isVipAdmin -> Notice("ACCESS DENIED", "यह Supabase-authenticated admin account के लिए उपलब्ध है।")
                 !cloud.isConfigured -> Notice(
                     "Supabase सेट नहीं है",
                     "AppConfig.kt में SUPABASE_URL और SUPABASE_ANON_KEY भरें (या GitHub Secrets में डालें), फिर ऐप दोबारा बनाएँ।"
                 )
-                !verified -> TokenGate(viewModel)
+                !verified -> Notice("Admin सत्यापन जारी है", "Supabase आपकी Google sign-in session की जाँच कर रहा है।")
                 else -> AdminTabs(viewModel)
             }
         }
@@ -80,39 +78,10 @@ private fun Notice(title: String, body: String) {
 }
 
 @Composable
-private fun TokenGate(vm: ZentroViewModel) {
-    var token by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.Center) {
-        Text("Admin Token", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Black)
-        Spacer(Modifier.height(6.dp))
-        Text("वही token डालें जो आपने supabase_schema.sql के आख़िर में admin_secrets में सेट किया था। यह सिर्फ़ इसी फ़ोन में सेव होगा।",
-            color = ZentroTextSecondary, fontSize = 12.sp)
-        Spacer(Modifier.height(14.dp))
-        OutlinedTextField(token, { token = it }, singleLine = true, label = { Text("Token") }, modifier = Modifier.fillMaxWidth())
-        Spacer(Modifier.height(12.dp))
-        Button(
-            enabled = token.isNotBlank() && !busy,
-            onClick = {
-                busy = true
-                scope.launch {
-                    val ok = vm.cloud.verifyAndSaveAdminToken(token)
-                    busy = false
-                    vm.showToast(if (ok) "✅ Admin verified" else "❌ गलत token")
-                    if (ok) vm.cloud.refreshNow()
-                }
-            },
-            modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(12.dp)
-        ) { Text(if (busy) "जाँच रहा है..." else "Verify") }
-    }
-}
-
-@Composable
 private fun AdminTabs(vm: ZentroViewModel) {
-    val tabs = listOf("Stats", "Users", "Reels", "Broadcast", "System", "Reports")
+    val tabs = listOf("Stats", "Users", "Reels", "Broadcast", "System", "Calls", "Reports")
     var tab by remember { mutableIntStateOf(0) }
-    val token = vm.cloud.adminToken
+    val token = ""
     val toast: (String) -> Unit = { vm.showToast(it) }
     Column(Modifier.fillMaxSize()) {
         ScrollableTabRow(selectedTabIndex = tab, containerColor = Color(0xFF0A0A0A), contentColor = ZentroGold, edgePadding = 8.dp) {
@@ -124,6 +93,7 @@ private fun AdminTabs(vm: ZentroViewModel) {
             2 -> ReelsTab(vm, token, toast)
             3 -> BroadcastTab(token, toast)
             4 -> SystemTab(vm, token, toast)
+            5 -> CallsTab(vm, token, toast)
             else -> ReportsTab(token, toast)
         }
     }
@@ -472,7 +442,7 @@ private fun SystemTab(vm: ZentroViewModel, token: String, toast: (String) -> Uni
     LazyColumn(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Text("Maintenance Mode", color = Color.White, fontWeight = FontWeight.Bold)
-            Text("ON होने पर आम यूज़र्स को Maintenance स्क्रीन दिखेगी; इस फ़ोन पर Admin token verified होने से आप ऐप चला सकते हैं।", color = ZentroTextSecondary, fontSize = 12.sp)
+            Text("ON होने पर आम यूज़र्स को Maintenance स्क्रीन दिखेगी; allowlisted Google accounts को Supabase JWT से verify किया जाता है।", color = ZentroTextSecondary, fontSize = 12.sp)
             SwitchRow("Maintenance ON", maint) { maint = it }
             OutlinedTextField(maintMsg, { maintMsg = it }, label = { Text("Maintenance message") }, modifier = Modifier.fillMaxWidth())
         }
@@ -497,6 +467,90 @@ private fun SystemTab(vm: ZentroViewModel, token: String, toast: (String) -> Uni
                 }
             }) { Text("Save All") }
             Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+// ----------------------------------------------------------------- CALLING
+@Composable
+private fun CallsTab(vm: ZentroViewModel, token: String, toast: (String) -> Unit) {
+    val config by vm.cloud.config.collectAsState()
+    val scope = rememberCoroutineScope()
+    val saved = config ?: RemoteConfig()
+    var mode by remember(config) { mutableStateOf(saved.callingMode) }
+    var appId by remember(config) { mutableStateOf(saved.agoraAppId) }
+    val validAppId = appId.trim().matches(Regex("[A-Fa-f0-9]{32}"))
+
+    LazyColumn(
+        Modifier.fillMaxSize().padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item {
+            Text("Call engine", color = Color.White, fontWeight = FontWeight.Bold)
+            Text(
+                "WebRTC is the default route and avoids Agora usage charges; Supabase, network, and TURN costs or limits may still apply. Auto can incur Agora charges after fallback.",
+                color = ZentroTextSecondary,
+                fontSize = 12.sp
+            )
+        }
+        item {
+            listOf(
+                "WEBRTC" to "WebRTC (default)",
+                "AGORA" to "Agora only",
+                "AUTO" to "Auto (WebRTC, then Agora)"
+            ).forEach { (value, label) ->
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(
+                        selected = mode == value,
+                        onClick = { mode = value }
+                    )
+                    Text(label, color = Color.White, fontSize = 13.sp)
+                }
+            }
+        }
+        item {
+            OutlinedTextField(
+                value = appId,
+                onValueChange = { appId = it.trim() },
+                label = { Text("Agora App ID") },
+                supportingText = {
+                    Text(
+                        "Public identifier only (32 hex characters). Keep the App Certificate in Supabase Function secrets.",
+                        color = ZentroTextSecondary
+                    )
+                },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (mode != "WEBRTC" && !validAppId) {
+                Text("Agora/App ID is required for this mode.", color = ZentroNeonPink, fontSize = 12.sp)
+            }
+            Text(
+                "Deploy the agora-call-token Edge Function and set AGORA_APP_CERTIFICATE as a Supabase Function secret before enabling Agora.",
+                color = ZentroTextSecondary,
+                fontSize = 11.sp
+            )
+        }
+        item {
+            Button(
+                enabled = mode == "WEBRTC" || validAppId,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    scope.launch {
+                        CloudRepository.adminUpdateCallingConfig(token, mode, appId.trim())
+                            .onSuccess {
+                                toast("✅ Call settings saved")
+                                vm.cloud.refreshNow()
+                            }
+                            .onFailure { toast("❌ ${it.message}") }
+                    }
+                }
+            ) {
+                Text("Save call settings")
+            }
         }
     }
 }

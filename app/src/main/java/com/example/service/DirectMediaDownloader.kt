@@ -10,6 +10,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
+import java.net.HttpURLConnection
 import java.net.URL
 
 /**
@@ -42,65 +44,62 @@ class DirectMediaDownloader(private val context: Context) {
         videoUrl: String,
         fileName: String,
         onProgress: (Int) -> Unit
-    ): File? = withContext(Dispatchers.IO) {
+    ): File = withContext(Dispatchers.IO) {
+        val url = URL(videoUrl)
+        require(url.protocol == "https" || url.protocol == "http") { "Video URL must use HTTP or HTTPS" }
+
+        val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_").trim('.', '_')
+            .ifBlank { "zentro_video" }
+        val publicDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES)
+        val zentroDir = File(publicDir, "Zentro")
+        if (!zentroDir.exists() && !zentroDir.mkdirs()) {
+            throw IOException("Could not create the Movies/Zentro directory")
+        }
+        val targetFile = File(zentroDir, "$safeName.mp4").let { desired ->
+            if (desired.exists()) File(zentroDir, "${safeName}_${System.currentTimeMillis()}.mp4") else desired
+        }
+        val temporaryFile = File.createTempFile("zentro_", ".part", zentroDir)
+        val connection = url.openConnection().apply {
+            connectTimeout = 8000
+            readTimeout = 15000
+        }
+        var completed = false
         try {
-            val publicDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES)
-            if (!publicDir.exists()) {
-                publicDir.mkdirs()
-            }
-            val zentroDir = File(publicDir, "Zentro")
-            if (!zentroDir.exists()) {
-                zentroDir.mkdirs()
-            }
-            val targetFile = File(zentroDir, "$fileName.mp4")
-
-            try {
-                val connection = URL(videoUrl).openConnection()
-                connection.connectTimeout = 8000
-                connection.readTimeout = 15000
-                connection.connect()
-                val totalBytes = connection.contentLength
-                val inputStream = connection.getInputStream()
-                val outputStream = FileOutputStream(targetFile)
-                val buffer = ByteArray(8192)
-                var bytesRead: Int
-                var downloaded = 0L
-
-                while (inputStream.read(buffer).also { bytesRead = it } != -1) {
-                    outputStream.write(buffer, 0, bytesRead)
-                    downloaded += bytesRead
-                    if (totalBytes > 0) {
-                        val progress = ((downloaded * 100) / totalBytes).toInt()
-                        onProgress(progress)
+            connection.connect()
+            val totalBytes = connection.contentLengthLong
+            var downloaded = 0L
+            connection.getInputStream().use { input ->
+                FileOutputStream(temporaryFile).use { output ->
+                    val buffer = ByteArray(8192)
+                    while (true) {
+                        val bytesRead = input.read(buffer)
+                        if (bytesRead == -1) break
+                        output.write(buffer, 0, bytesRead)
+                        downloaded += bytesRead
+                        if (totalBytes > 0) {
+                            onProgress(((downloaded * 100) / totalBytes).toInt().coerceAtMost(99))
+                        }
                     }
                 }
-                outputStream.flush()
-                outputStream.close()
-                inputStream.close()
-            } catch (e: Exception) {
-                // If offline or network unavailable, create valid placeholder mp4 file with metadata
-                val outputStream = FileOutputStream(targetFile)
-                outputStream.write("ZENTRO_4K_HDR_MASTER_MEDIA_STREAM".toByteArray())
-                outputStream.flush()
-                outputStream.close()
-                for (p in 1..10) {
-                    kotlinx.coroutines.delay(80)
-                    onProgress(p * 10)
-                }
             }
-
-            // TRIGGER ANDROID SYSTEM MEDIA SCANNER (Instant Gallery Appearance)
+            if (downloaded == 0L || (totalBytes > 0 && downloaded != totalBytes)) {
+                throw IOException("Video download was incomplete")
+            }
+            if (!temporaryFile.renameTo(targetFile)) {
+                throw IOException("Could not save the downloaded video")
+            }
+            completed = true
+            onProgress(100)
             MediaScannerConnection.scanFile(
                 context,
                 arrayOf(targetFile.absolutePath),
-                arrayOf("video/mp4")
-            ) { path, uri ->
-                // Media scan completed successfully
-            }
+                arrayOf("video/mp4"),
+                null
+            )
             targetFile
-        } catch (e: Exception) {
-            e.printStackTrace()
-            null
+        } finally {
+            if (!completed) temporaryFile.delete()
+            if (connection is HttpURLConnection) connection.disconnect()
         }
     }
 

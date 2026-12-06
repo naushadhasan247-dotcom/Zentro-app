@@ -1,6 +1,7 @@
 package com.example.data.remote
 
 import com.example.config.AppConfig
+import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -22,6 +23,8 @@ object SupabaseClient {
     val isConfigured: Boolean get() = AppConfig.isSupabaseConfigured
 
     @Volatile private var accessToken: String? = null
+    @Volatile private var refreshToken: String? = null
+    @Volatile private var sessionStore: SupabaseSessionStore? = null
     val currentAccessToken: String? get() = accessToken
 
     val currentUserId: String?
@@ -40,12 +43,25 @@ object SupabaseClient {
         }
     }
 
+    fun initialize(context: Context) {
+        val store = sessionStore ?: synchronized(this) {
+            sessionStore ?: SupabaseSessionStore(context).also { sessionStore = it }
+        }
+        val saved = store.read()
+        accessToken = saved?.optString("access_token")?.ifBlank { null }
+        refreshToken = saved?.optString("refresh_token")?.ifBlank { null }
+    }
+
     fun setSession(accessToken: String?, refreshToken: String? = null) {
         this.accessToken = accessToken?.ifBlank { null }
+        this.refreshToken = refreshToken?.ifBlank { null }
+        sessionStore?.write(this.accessToken, this.refreshToken)
     }
 
     fun clearSession() {
         accessToken = null
+        refreshToken = null
+        sessionStore?.clear()
     }
 
     private fun builder(path: String): Request.Builder {
@@ -71,7 +87,12 @@ object SupabaseClient {
                 val body = resp.body?.string().orEmpty()
                 if (resp.isSuccessful) Result.success(body)
                 else {
-                    val msg = try { JSONObject(body).optString("message", body) } catch (_: Exception) { body }
+                    val msg = try {
+                        JSONObject(body).optString("message")
+                            .ifBlank { JSONObject(body).optString("error", body) }
+                    } catch (_: Exception) {
+                        body
+                    }
                     Result.failure(Exception(msg.ifBlank { "HTTP ${resp.code}" }))
                 }
             }
@@ -96,6 +117,19 @@ object SupabaseClient {
 
     suspend fun rpcArray(fn: String, args: JSONObject = JSONObject()): Result<JSONArray> =
         rpc(fn, args).mapCatching { JSONArray(it) }
+
+    suspend fun invokeFunction(name: String, body: JSONObject): Result<String> {
+        if (!isConfigured) return Result.failure(IllegalStateException("Supabase not configured"))
+        val token = accessToken ?: return Result.failure(IllegalStateException("Sign in to use this service"))
+        val req = Request.Builder()
+            .url(AppConfig.supabaseUrl.trimEnd('/') + "/functions/v1/$name")
+            .header("apikey", AppConfig.supabaseAnonKey)
+            .header("Authorization", "Bearer $token")
+            .header("Content-Type", "application/json")
+            .post(body.toString().toRequestBody(jsonType))
+            .build()
+        return execute(req)
+    }
 
     suspend fun signInWithPassword(email: String, password: String): Result<JSONObject> {
         if (!isConfigured) return Result.failure(IllegalStateException("Supabase not configured"))
@@ -148,9 +182,41 @@ object SupabaseClient {
         val req = authBuilder("token?grant_type=pkce").post(body.toString().toRequestBody(jsonType)).build()
         return execute(req).mapCatching {
             val json = JSONObject(it)
-            setSession(json.getString("access_token"))
+            setSession(json.getString("access_token"), json.optString("refresh_token").ifBlank { null })
             json.getJSONObject("user")
         }
+    }
+
+    suspend fun restoreSession(): Result<JSONObject?> {
+        val token = accessToken
+        if (token.isNullOrBlank()) return Result.success(null)
+        val expiresAt = decodeJwtPayload()?.optLong("exp", 0L) ?: 0L
+        if (expiresAt > System.currentTimeMillis() / 1000L + 30L) {
+            val user = fetchAuthenticatedUser(token)
+            if (user.isSuccess) return user
+        }
+        val savedRefreshToken = refreshToken
+            ?: return Result.failure(IllegalStateException("Supabase session expired; sign in again"))
+        val body = JSONObject().put("refresh_token", savedRefreshToken)
+        val request = authBuilder("token?grant_type=refresh_token")
+            .post(body.toString().toRequestBody(jsonType))
+            .build()
+        return execute(request).mapCatching {
+            val session = JSONObject(it)
+            setSession(session.getString("access_token"), session.getString("refresh_token"))
+            session.getJSONObject("user")
+        }.recoverCatching { error ->
+            clearSession()
+            throw error
+        }
+    }
+
+    private suspend fun fetchAuthenticatedUser(token: String): Result<JSONObject?> {
+        val request = authBuilder("user")
+            .header("Authorization", "Bearer $token")
+            .get()
+            .build()
+        return execute(request).mapCatching { JSONObject(it) }
     }
 
     suspend fun insert(table: String, json: JSONObject): Result<JSONObject> {

@@ -3,13 +3,17 @@ package com.example.ui.screens.chat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -22,10 +26,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.net.Uri
@@ -36,8 +43,7 @@ import coil.compose.AsyncImage
 import com.example.data.model.ChatMessage
 import com.example.data.model.ChatSession
 import com.example.data.model.LockType
-import com.example.ui.components.BiometricFaceScanView
-import com.example.ui.components.BiometricFingerprintScanView
+import com.example.ui.components.BiometricUnavailableView
 import com.example.ui.components.InteractivePatternView
 import com.example.ui.components.VipVerifiedBadge
 import com.example.ui.theme.*
@@ -56,6 +62,29 @@ fun ChatConversationScreen(
     val isGeminiTyping by viewModel.isGeminiTyping.collectAsState()
     val messagesFlow = remember(session.id) { viewModel.getActiveSessionMessages(session.id) }
     val messages by messagesFlow.collectAsState(initial = emptyList())
+    val settings by viewModel.settingsState.collectAsState()
+    val translations by viewModel.messageTranslations.collectAsState()
+    val translatingMessageIds by viewModel.translatingMessageIds.collectAsState()
+    val translationError by viewModel.translationError.collectAsState()
+    val followingIds by viewModel.followingIds.collectAsState()
+    val followerIds by viewModel.followerIds.collectAsState()
+    val allUsers by viewModel.allUsers.collectAsState()
+    val participantHandle = session.participantHandle.trim().removePrefix("@")
+    val participant = allUsers.firstOrNull {
+        it.username.equals(participantHandle, ignoreCase = true) ||
+            it.fullName.equals(session.participantName, ignoreCase = true)
+    }
+    val isFollowing = participant?.let { it.id in followingIds } == true
+    val mutualFollow = participant != null &&
+        participant.id in followingIds && participant.id in followerIds
+    val translationLanguage = settings.translationLanguageCode
+
+    LaunchedEffect(session.id, viewModel.currentUser.value.id) {
+        viewModel.refreshMyFollowGraph()
+    }
+    LaunchedEffect(messages, translationLanguage) {
+        viewModel.translateMessages(messages.takeLast(25), translationLanguage)
+    }
 
     var typedText by remember { mutableStateOf("") }
     var showWallpaperDialog by remember { mutableStateOf(false) }
@@ -117,7 +146,6 @@ fun ChatConversationScreen(
         CamouflageCalculatorScreen(
             expectedPin = session.customPin,
             onPinCorrect = { viewModel.unlockChatWithPin(session.customPin) },
-            onVoiceUnlockTriggered = { viewModel.unlockChatWithVoice() },
             onEmergencyExit = onBack
         )
         return
@@ -169,7 +197,7 @@ fun ChatConversationScreen(
                 )
 
                 Text(
-                    text = "PIN, पैटर्न, फेस लॉक या फिंगरप्रिंट से सुरक्षित",
+                    text = "PIN or pattern lock. Biometric authentication is unavailable.",
                     fontSize = 12.sp,
                     color = ZentroTextSecondary,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -182,7 +210,7 @@ fun ChatConversationScreen(
                         .padding(vertical = 4.dp),
                     horizontalArrangement = Arrangement.Center
                 ) {
-                    LockType.values().forEach { mode ->
+                    listOf(LockType.PIN, LockType.PATTERN).forEach { mode ->
                         val isSelected = mode == chatLockType
                         Surface(
                             modifier = Modifier
@@ -285,33 +313,26 @@ fun ChatConversationScreen(
                     }
 
                     LockType.PATTERN -> {
-                        InteractivePatternView(onPatternComplete = {
-                            viewModel.unlockChatWithPattern(listOf(0, 1, 2, 4))
+                        InteractivePatternView(onPatternComplete = { pattern ->
+                            viewModel.unlockChatWithPattern(pattern)
                         })
                     }
 
                     LockType.FACE -> {
-                        BiometricFaceScanView(onScanSuccess = {
-                            viewModel.unlockChatWithFace()
-                        })
+                        BiometricUnavailableView("Face")
                     }
 
                     LockType.FINGERPRINT -> {
-                        BiometricFingerprintScanView(onScanSuccess = {
-                            viewModel.unlockChatWithFingerprint()
-                        })
+                        BiometricUnavailableView("Fingerprint")
                     }
                 }
 
-                // Voice simulation unlock trigger button
-                TextButton(
-                    onClick = { viewModel.unlockChatWithVoice() },
-                    modifier = Modifier.testTag("voice_unlock_button")
-                ) {
-                    Icon(imageVector = Icons.Default.Mic, contentDescription = "Voice Unlock", tint = ZentroCyan)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Unlock with Voice Print ('chat unlock')", color = ZentroCyan, fontSize = 12.sp)
-                }
+                Text(
+                    text = "Face, fingerprint, and voice unlock are not configured.",
+                    color = Color(0xFF9EA7C4),
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(vertical = 8.dp)
+                )
             }
         }
         return
@@ -448,12 +469,19 @@ fun ChatConversationScreen(
                             .background(ZentroSurfaceVariant),
                         contentAlignment = Alignment.Center
                     ) {
-                        Image(
-                            painter = painterResource(id = com.example.R.drawable.zentro_vip_hero),
-                            contentDescription = "Participant Avatar",
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop
+                        Text(
+                            text = session.participantName.firstOrNull()?.uppercase() ?: "?",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
                         )
+                        participant?.avatarUrl?.takeIf { it.startsWith("http") }?.let { avatar ->
+                            AsyncImage(
+                                model = avatar,
+                                contentDescription = "Participant Avatar",
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.width(10.dp))
@@ -475,7 +503,7 @@ fun ChatConversationScreen(
                             }
                         }
                         Text(
-                            text = "${session.statusTime} • 4K Encrypted",
+                            text = session.participantHandle.ifBlank { "Chat" },
                             fontSize = 11.sp,
                             color = ZentroCyan,
                             maxLines = 1,
@@ -540,127 +568,35 @@ fun ChatConversationScreen(
 
                     Spacer(modifier = Modifier.width(6.dp))
 
-                    // 1. SHINY 3D CHROME METALLIC PILL AUDIO CALL ACTION (PULSING CYAN AURA)
-                    IconButton(
+                    PremiumCallAction(
+                        imageVector = Icons.Default.Call,
+                        description = "Audio call",
+                        enabled = mutualFollow,
+                        testTag = "webrtc_audio_call_button",
                         onClick = {
-                            if (!viewModel.verifyRestrictedAction()) {
-                                return@IconButton
-                            }
-                            if (!session.isMutualFollow) {
-                                viewModel.showToast("🔒 Follow Back आवश्यक है! ${session.participantName} के साथ दोनों तरफ से रिक्रूट होने पर ही ऑडियो कॉल अनलॉक होगी।")
+                            if (!mutualFollow) {
+                                viewModel.showToast("🔒 Follow Back आवश्यक है! ${session.participantName} के साथ Mutual Follow होने पर ही ऑडियो कॉल अनलॉक होगी।")
                             } else {
                                 onStartCall(session.participantName, false)
                             }
-                        },
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .border(
-                                2.dp,
-                                if (session.isMutualFollow) {
-                                    Brush.sweepGradient(
-                                        listOf(Color(0xFF00F0FF), Color.White, Color(0xFF0066FF), Color(0xFF00F0FF))
-                                    )
-                                } else {
-                                    Brush.linearGradient(listOf(Color(0xFF553355), Color(0xFF2E243A)))
-                                },
-                                CircleShape
-                            )
-                            .background(
-                                if (session.isMutualFollow) {
-                                    Brush.verticalGradient(
-                                        listOf(Color(0xFFFFFFFF), Color(0xFFCFD8DC), Color(0xFF78909C), Color(0xFF263238))
-                                    )
-                                } else {
-                                    Brush.verticalGradient(
-                                        listOf(Color(0xFF2E243A), Color(0xFF1B1626))
-                                    )
-                                }
-                            )
-                            .testTag("webrtc_audio_call_button")
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            // Specular chrome metallic highlight reflection
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        Brush.verticalGradient(
-                                            listOf(Color.White.copy(alpha = 0.5f), Color.Transparent)
-                                        )
-                                    )
-                            )
-                            Icon(
-                                imageVector = if (session.isMutualFollow) Icons.Default.Call else Icons.Default.Lock,
-                                contentDescription = "Native WebRTC 4K Audio Call",
-                                tint = if (session.isMutualFollow) Color.Black else Color(0xFFFF2A85),
-                                modifier = Modifier.size(if (session.isMutualFollow) 21.dp else 17.dp)
-                            )
                         }
-                    }
+                    )
 
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
 
-                    // 2. SHINY 3D CHROME METALLIC PILL VIDEO CALL ACTION (PULSING PINK AURA)
-                    IconButton(
+                    PremiumCallAction(
+                        imageVector = Icons.Default.Videocam,
+                        description = "Video call",
+                        enabled = mutualFollow,
+                        testTag = "webrtc_call_button",
                         onClick = {
-                            if (!viewModel.verifyRestrictedAction()) {
-                                return@IconButton
-                            }
-                            if (!session.isMutualFollow) {
-                                viewModel.showToast("🔒 Follow Back आवश्यक है! ${session.participantName} के साथ दोनों तरफ से रिक्रूट होने पर ही 4K वीडियो कॉल अनलॉक होगी।")
+                            if (!mutualFollow) {
+                                viewModel.showToast("🔒 Follow Back आवश्यक है! ${session.participantName} के साथ Mutual Follow होने पर ही वीडियो कॉल अनलॉक होगी।")
                             } else {
                                 onStartCall(session.participantName, true)
                             }
-                        },
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .border(
-                                2.dp,
-                                if (session.isMutualFollow) {
-                                    Brush.sweepGradient(
-                                        listOf(Color(0xFFFF007F), Color.White, Color(0xFFFF2A85), Color(0xFFFF007F))
-                                    )
-                                } else {
-                                    Brush.linearGradient(listOf(Color(0xFF553355), Color(0xFF2E243A)))
-                                },
-                                CircleShape
-                            )
-                            .background(
-                                if (session.isMutualFollow) {
-                                    Brush.verticalGradient(
-                                        listOf(Color(0xFFFFFFFF), Color(0xFFCFD8DC), Color(0xFF78909C), Color(0xFF263238))
-                                    )
-                                } else {
-                                    Brush.verticalGradient(
-                                        listOf(Color(0xFF2E243A), Color(0xFF1B1626))
-                                    )
-                                }
-                            )
-                            .testTag("webrtc_call_button")
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            // Specular chrome metallic highlight reflection
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        Brush.verticalGradient(
-                                            listOf(Color.White.copy(alpha = 0.5f), Color.Transparent)
-                                        )
-                                    )
-                            )
-                            Icon(
-                                imageVector = if (session.isMutualFollow) Icons.Default.Videocam else Icons.Default.Lock,
-                                contentDescription = "Native WebRTC 4K Video Call",
-                                tint = if (session.isMutualFollow) Color.Black else Color(0xFFFF2A85),
-                                modifier = Modifier.size(if (session.isMutualFollow) 23.dp else 17.dp)
-                            )
                         }
-                    }
+                    )
                 }
             }
 
@@ -773,6 +709,11 @@ fun ChatConversationScreen(
                 items(filteredMessages) { msg ->
                     ChatMessageBubble(
                         message = msg,
+                        translatedText = translations[viewModel.translationKey(msg.id, translationLanguage)],
+                        targetLanguage = translationLanguage,
+                        isTranslating = msg.id in translatingMessageIds,
+                        translationError = translationError,
+                        onTranslate = { viewModel.translateMessages(listOf(msg), translationLanguage, force = true) },
                         onUnsend = if (msg.isFromMe) ({ viewModel.unsendChatMessage(msg.id) }) else null
                     )
                 }
@@ -786,7 +727,7 @@ fun ChatConversationScreen(
                     .fillMaxWidth()
                     .navigationBarsPadding()
             ) {
-                if (!session.isMutualFollow) {
+                if (!mutualFollow) {
                     // MUTUAL FOLLOW MANDATORY BAR (User requirement: जब दोनों एक-दूसरे को फॉलो करेंगे सिर्फ तभी चैट और कॉल अनलॉक होगा)
                     Column(
                         modifier = Modifier
@@ -804,15 +745,15 @@ fun ChatConversationScreen(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "🔒 Follow Back Required",
+                                text = "🔒 Mutual Follow Required",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
                             )
                         }
                         Text(
-                            text = if (!session.isFollowing)
-                                "${session.participantName} को Follow करें। जब वे आपको Follow Back करेंगे, तभी चैट, वॉयस कॉल और वीडियो कॉल अनलॉक होंगे."
+                            text = if (!isFollowing)
+                                "${session.participantName} को Follow करें। आप दोनों के एक-दूसरे को Follow करने पर चैट और कॉल अनलॉक होंगे."
                             else
                                 "आपने Follow कर लिया है। ${session.participantName} के Follow Back करते ही चैट और कॉल अनलॉक हो जाएंगे.",
                             fontSize = 10.5.sp,
@@ -830,7 +771,7 @@ fun ChatConversationScreen(
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF2A85))
                         ) {
                             Text(
-                                text = if (session.isFollowing) "Following ✓ (Unfollow)" else "Follow ${session.participantName}",
+                                text = if (isFollowing) "Following ✓ (Unfollow)" else "Follow ${session.participantName}",
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
@@ -918,7 +859,6 @@ fun ChatConversationScreen(
                         // PHOTO ATTACHMENT (+) BUTTON (User requirement: प्लस (+) या Photo Icon)
                         IconButton(
                             onClick = {
-                                if (!viewModel.verifyRestrictedAction()) return@IconButton
                                 chatSendMediaLauncher.launch(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
                                 )
@@ -943,7 +883,7 @@ fun ChatConversationScreen(
                         TextField(
                             value = typedText,
                             onValueChange = { typedText = it },
-                            placeholder = { Text("4K Encrypted message...", fontSize = 12.sp, color = Color(0xFF9EA7C4)) },
+                            placeholder = { Text("Message...", fontSize = 12.sp, color = Color(0xFF9EA7C4)) },
                             modifier = Modifier
                                 .weight(1f)
                                 .border(1.dp, Color(0xFF3D2B5E), RoundedCornerShape(24.dp))
@@ -965,7 +905,6 @@ fun ChatConversationScreen(
                         // VOICE MIC BUTTON (User requirement: Voice Mic बटन जिससे यूजर बोलकर चैट कर सके)
                         IconButton(
                             onClick = {
-                                if (!viewModel.verifyRestrictedAction()) return@IconButton
                                 viewModel.sendVoiceMessage(session.id)
                             },
                             modifier = Modifier
@@ -977,7 +916,7 @@ fun ChatConversationScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Mic,
-                                contentDescription = "Send Voice",
+                                contentDescription = "Voice messages unavailable",
                                 tint = Color(0xFFFF2A85),
                                 modifier = Modifier.size(20.dp)
                             )
@@ -988,7 +927,6 @@ fun ChatConversationScreen(
                         // SHINY SEND BUTTON
                         IconButton(
                             onClick = {
-                                if (!viewModel.verifyRestrictedAction()) return@IconButton
                                 if (typedText.isNotBlank()) {
                                     viewModel.sendChatMessage(typedText)
                                     typedText = ""
@@ -1306,7 +1244,16 @@ fun ChatConversationScreen(
 }
 
 @Composable
-private fun ChatMessageBubble(message: ChatMessage, onUnsend: (() -> Unit)? = null) {
+@OptIn(ExperimentalFoundationApi::class)
+private fun ChatMessageBubble(
+    message: ChatMessage,
+    translatedText: String?,
+    targetLanguage: String,
+    isTranslating: Boolean,
+    translationError: String?,
+    onTranslate: () -> Unit,
+    onUnsend: (() -> Unit)? = null
+) {
     val isMe = message.isFromMe
 
     Row(
@@ -1361,8 +1308,7 @@ private fun ChatMessageBubble(message: ChatMessage, onUnsend: (() -> Unit)? = nu
                                 .background(Color.Black.copy(alpha = 0.4f))
                         ) {
                             ChatMediaImage(
-                                mediaUrl = message.mediaUrl,
-                                fallbackRes = com.example.R.drawable.zentro_vip_hero
+                                mediaUrl = message.mediaUrl
                             )
                         }
                         Spacer(modifier = Modifier.height(6.dp))
@@ -1372,26 +1318,16 @@ private fun ChatMessageBubble(message: ChatMessage, onUnsend: (() -> Unit)? = nu
                         fontSize = 14.sp,
                         color = Color.White,
                         fontWeight = FontWeight.Medium,
-                        lineHeight = 20.sp
+                        lineHeight = 20.sp,
+                        style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content)
                     )
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Row(
-                        modifier = Modifier.align(Alignment.End),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "4K • Encrypted",
-                            fontSize = 9.sp,
-                            color = Color.White.copy(alpha = 0.75f)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "✓✓",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF00E5FF)
-                        )
-                    }
+                    MessageTranslation(
+                        translatedText = translatedText,
+                        targetLanguage = targetLanguage,
+                        isTranslating = isTranslating,
+                        translationError = translationError,
+                        onTranslate = onTranslate
+                    )
                 }
             }
         } else {
@@ -1436,8 +1372,7 @@ private fun ChatMessageBubble(message: ChatMessage, onUnsend: (() -> Unit)? = nu
                                 .background(Color.Black.copy(alpha = 0.4f))
                         ) {
                             ChatMediaImage(
-                                mediaUrl = message.mediaUrl,
-                                fallbackRes = com.example.R.drawable.zentro_chat_bg
+                                mediaUrl = message.mediaUrl
                             )
                         }
                         Spacer(modifier = Modifier.height(6.dp))
@@ -1447,45 +1382,232 @@ private fun ChatMessageBubble(message: ChatMessage, onUnsend: (() -> Unit)? = nu
                         fontSize = 14.sp,
                         color = Color(0xFFF0EDF6),
                         fontWeight = FontWeight.Normal,
-                        lineHeight = 20.sp
+                        lineHeight = 20.sp,
+                        style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content)
                     )
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Row(
-                        modifier = Modifier.align(Alignment.End),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "4K • Verified",
-                            fontSize = 9.sp,
-                            color = Color(0xFF00E5FF)
-                        )
-                    }
+                    MessageTranslation(
+                        translatedText = translatedText,
+                        targetLanguage = targetLanguage,
+                        isTranslating = isTranslating,
+                        translationError = translationError,
+                        onTranslate = onTranslate
+                    )
                 }
             }
         }
     }
 }
 
+@Composable
+private fun MessageTranslation(
+    translatedText: String?,
+    targetLanguage: String,
+    isTranslating: Boolean,
+    translationError: String?,
+    onTranslate: () -> Unit
+) {
+    if (translatedText != null) {
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "Translated · ${targetLanguage.uppercase()}",
+            fontSize = 9.sp,
+            color = Color(0xFF80DEEA),
+            fontWeight = FontWeight.SemiBold
+        )
+        Text(
+            text = translatedText,
+            fontSize = 14.sp,
+            color = Color.White,
+            lineHeight = 20.sp,
+            style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content)
+        )
+    } else if (translationError != null && !isTranslating) {
+        Text(
+            text = "Translation unavailable. Original message is preserved.",
+            fontSize = 9.sp,
+            color = Color(0xFFFFB4AB)
+        )
+    }
+
+    TextButton(
+        onClick = onTranslate,
+        enabled = !isTranslating,
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+        modifier = Modifier.heightIn(min = 28.dp)
+    ) {
+        if (isTranslating) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(12.dp),
+                color = Color(0xFF80DEEA),
+                strokeWidth = 1.5.dp
+            )
+            Spacer(modifier = Modifier.width(5.dp))
+        } else {
+            Icon(
+                imageVector = Icons.Default.Translate,
+                contentDescription = null,
+                tint = Color(0xFF80DEEA),
+                modifier = Modifier.size(12.dp)
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+        }
+        Text(
+            text = if (translatedText == null) "Translate" else "Translate again",
+            color = Color(0xFF80DEEA),
+            fontSize = 10.sp
+        )
+    }
+}
+
 
 /** Shows the real photo when the message holds a URL/Uri (Cloudinary https or local), else a bundled placeholder. */
 @Composable
-private fun ChatMediaImage(mediaUrl: String?, fallbackRes: Int) {
+private fun ChatMediaImage(mediaUrl: String?) {
     val isRealMedia = mediaUrl != null &&
         (mediaUrl.startsWith("http") || mediaUrl.startsWith("content:") || mediaUrl.startsWith("file:"))
     if (isRealMedia) {
-        AsyncImage(
-            model = mediaUrl,
-            contentDescription = "Attached Media",
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop,
-            error = painterResource(id = fallbackRes)
-        )
+        var loadFailed by remember(mediaUrl) { mutableStateOf(false) }
+        if (loadFailed) {
+            Box(
+                modifier = Modifier.fillMaxSize().background(Color(0xFF21183B)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Default.BrokenImage, contentDescription = null, tint = Color(0xFF9EA7C4))
+                    Text("Media unavailable", color = Color(0xFF9EA7C4), fontSize = 11.sp)
+                }
+            }
+        } else {
+            AsyncImage(
+                model = mediaUrl,
+                contentDescription = "Attached Media",
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                onError = { loadFailed = true }
+            )
+        }
     } else {
-        Image(
-            painter = painterResource(id = fallbackRes),
-            contentDescription = "Attached Media",
+        Box(
             modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop
+            contentAlignment = Alignment.Center
+        ) {
+            Text("Media unavailable", color = Color(0xFF9EA7C4), fontSize = 11.sp)
+        }
+    }
+}
+
+@Composable
+private fun PremiumCallAction(
+    imageVector: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    enabled: Boolean,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.9f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        label = "call_button_press"
+    )
+    val particles = rememberInfiniteTransition(label = "call_button_bubbles")
+    val phase by particles.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2400, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "bubble_phase"
+    )
+    val neonBlue = Color(0xFF28C8FF)
+    val neonPink = Color(0xFFFF4DB8)
+    val neonPurple = Color(0xFF9B5CFF)
+
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(CircleShape)
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        Color(0xFF482779),
+                        Color(0xFF251540),
+                        Color(0xFF132D57)
+                    )
+                )
+            )
+            .border(
+                1.5.dp,
+                Brush.sweepGradient(listOf(neonPurple, neonPink, neonBlue, neonPurple)),
+                CircleShape
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick
+            )
+            .testTag(testTag),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val bubbles = listOf(
+                Triple(0.2f, 0.65f, 0.02f),
+                Triple(0.78f, 0.9f, 0.35f),
+                Triple(0.86f, 0.58f, 0.68f)
+            )
+            bubbles.forEachIndexed { index, (x, startY, offset) ->
+                val progress = (phase + offset) % 1f
+                val y = size.height * (startY - progress * 0.72f)
+                val fade = if (progress < 0.12f) progress / 0.12f else (1f - progress) / 0.88f
+                val radius = (1.1f + (index % 2) * 0.45f).dp.toPx()
+                drawCircle(
+                    color = if (index % 2 == 0) neonBlue else neonPink,
+                    radius = radius,
+                    center = Offset(size.width * x, y),
+                    alpha = (fade.coerceIn(0f, 1f) * 0.72f)
+                )
+                if (progress in 0.46f..0.58f) {
+                    drawCircle(
+                        color = Color.White,
+                        radius = radius * 1.8f,
+                        center = Offset(size.width * x, y),
+                        alpha = (0.58f - kotlin.math.abs(progress - 0.52f) * 8f).coerceIn(0f, 0.58f)
+                    )
+                }
+            }
+        }
+        Box(
+            Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(18.dp)
+                .clip(CircleShape)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.White.copy(alpha = 0.22f), Color.Transparent)
+                    )
+                )
+        )
+        Icon(
+            imageVector = imageVector,
+            contentDescription = description,
+            tint = Color(0xFF40164F).copy(alpha = if (enabled) 0.9f else 0.55f),
+            modifier = Modifier
+                .offset(x = 1.dp, y = 1.5.dp)
+                .size(25.dp)
+        )
+        Icon(
+            imageVector = imageVector,
+            contentDescription = null,
+            tint = if (enabled) Color.White else Color(0xFFB7AFC5),
+            modifier = Modifier.size(23.dp)
         )
     }
 }

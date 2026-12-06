@@ -169,13 +169,17 @@ create or replace function public.sync_profile(
 ) returns json language plpgsql security definer set search_path = public as $$
 declare r public.profiles; dev_blocked boolean := false;
 begin
+  if auth.uid() is null or p_id <> auth.uid()::text then
+    raise exception 'Profile can only be synchronized by its authenticated owner';
+  end if;
   if coalesce(p_id, '') = '' then raise exception 'id required'; end if;
-  insert into public.profiles as p (id, username, full_name, email, avatar_url, bio, device_id,
+  insert into public.profiles as p (id, auth_user_id, username, full_name, email, avatar_url, bio, device_id,
                                     followers_count, following_count, posts_count, last_seen)
-  values (p_id, coalesce(p_username,''), coalesce(p_full_name,''), coalesce(p_email,''), coalesce(p_avatar_url,''),
+  values (p_id, auth.uid(), coalesce(p_username,''), coalesce(p_full_name,''), coalesce(p_email,''), coalesce(p_avatar_url,''),
           coalesce(p_bio,''), coalesce(p_device_id,''), greatest(0, coalesce(p_followers,0)),
           greatest(0, coalesce(p_following,0)), greatest(0, coalesce(p_posts,0)), now())
   on conflict (id) do update set
+    auth_user_id = auth.uid(),
     username = excluded.username, full_name = excluded.full_name, email = excluded.email,
     avatar_url = excluded.avatar_url, bio = excluded.bio,
     device_id = case when excluded.device_id <> '' then excluded.device_id else p.device_id end,
@@ -431,7 +435,7 @@ grant select (id, username, full_name, avatar_url, bio, followers_count, followi
 grant select on public.app_config, public.broadcasts, public.reels to anon, authenticated;
 
 grant execute on function
-  public.verify_admin(text), public.sync_profile(text,text,text,text,text,text,text,bigint,bigint,bigint,int),
+  public.verify_admin(text),
   public.increment_reel_view(uuid), public.report_message(text,text,text,text,text),
   public.user_publish_reel(text,text,text,text,text),
   public.admin_stats(text), public.admin_list_users(text,text,boolean,int),
@@ -442,6 +446,10 @@ grant execute on function
   public.admin_update_config(text,int,boolean,text,text,boolean,text,text),
   public.admin_list_reports(text), public.admin_resolve_report(text,bigint,boolean)
 to anon, authenticated;
+revoke execute on function public.sync_profile(text,text,text,text,text,text,text,bigint,bigint,bigint,int) from public, anon;
+grant execute on function public.sync_profile(text,text,text,text,text,text,text,bigint,bigint,bigint,int) to authenticated;
+revoke execute on function public.get_my_settings(), public.save_my_settings(jsonb) from public, anon;
+grant execute on function public.get_my_settings(), public.save_my_settings(jsonb) to authenticated;
 
 -- ---------------------------------------------------------------- Legacy admin_secrets table remains for backward compatibility only.
 -- Admin authorization is replaced below by the exact Supabase JWT email.
@@ -471,7 +479,8 @@ create or replace function public.is_net_admin()
 returns boolean language sql stable security invoker
 set search_path = public, auth
 as $$
-  select lower(coalesce(auth.jwt() ->> 'email', '')) = 'naushadalam5507@gmail.com'
+  select lower(coalesce(auth.jwt() ->> 'email', '')) in
+    ('noshadalam5507@gmail.com', 'naushadalam5507@gmail.com', 'noushadalam5507@gmail.com')
 $$;
 revoke all on function public.is_net_admin() from public;
 grant execute on function public.is_net_admin() to authenticated;
@@ -602,6 +611,37 @@ alter table public.referrals enable row level security;
 drop policy if exists "users read own referrals" on public.referrals;
 create policy "users read own referrals" on public.referrals for select to authenticated using (referrer_id = auth.uid() or public.is_net_admin());
 
+create table if not exists public.user_settings (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  settings jsonb not null default '{}'::jsonb check (jsonb_typeof(settings) = 'object'),
+  updated_at timestamptz not null default now()
+);
+alter table public.user_settings enable row level security;
+revoke all on public.user_settings from anon, authenticated;
+
+create or replace function public.get_my_settings()
+returns jsonb language plpgsql security definer set search_path = public, auth
+as $$
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  return (select settings from public.user_settings where user_id = auth.uid());
+end $$;
+
+create or replace function public.save_my_settings(p_settings jsonb)
+returns void language plpgsql security definer set search_path = public, auth
+as $$
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  if p_settings is null or jsonb_typeof(p_settings) <> 'object' then
+    raise exception 'Settings must be a JSON object';
+  end if;
+  insert into public.user_settings(user_id, settings, updated_at)
+  values (auth.uid(), p_settings, now())
+  on conflict (user_id) do update set settings = excluded.settings, updated_at = excluded.updated_at;
+end $$;
+revoke all on function public.get_my_settings(), public.save_my_settings(jsonb) from public, anon;
+grant execute on function public.get_my_settings(), public.save_my_settings(jsonb) to authenticated;
+
 -- Push tokens are private to their owner; server-side notification delivery should use OneSignal REST key.
 create table if not exists public.push_devices (
   id uuid primary key default gen_random_uuid(),
@@ -633,14 +673,16 @@ create or replace function public._require_admin(p_token text default null)
 returns void language plpgsql security definer set search_path = public, auth
 as $$
 begin
-  if lower(coalesce(auth.jwt() ->> 'email', '')) <> 'naushadalam5507@gmail.com' then
+  if lower(coalesce(auth.jwt() ->> 'email', '')) not in
+      ('noshadalam5507@gmail.com', 'naushadalam5507@gmail.com', 'noushadalam5507@gmail.com') then
     raise exception 'not authorized';
   end if;
 end $$;
 create or replace function public.verify_admin(p_token text default null)
 returns boolean language sql stable security definer set search_path = public, auth
 as $$
-  select lower(coalesce(auth.jwt() ->> 'email', '')) = 'naushadalam5507@gmail.com'
+  select lower(coalesce(auth.jwt() ->> 'email', '')) in
+    ('noshadalam5507@gmail.com', 'naushadalam5507@gmail.com', 'noushadalam5507@gmail.com')
 $$;
 revoke all on function public._require_admin(text) from public, anon;
 revoke all on function public.verify_admin(text) from public, anon;
@@ -661,3 +703,460 @@ grant execute on function public.admin_stats(text), public.admin_list_users(text
   public.admin_post_broadcast(text,text,text,int), public.admin_clear_broadcasts(text),
   public.admin_update_config(text,int,boolean,text,text,boolean,text,text), public.admin_list_reports(text),
   public.admin_resolve_report(text,bigint,boolean) to authenticated;
+
+-- Authenticated follow graph. The client can only change its own edges; all relationship
+-- checks used by chat/calls are recomputed from this table on the server.
+create table if not exists public.user_follows (
+  follower_id uuid not null references auth.users(id) on delete cascade,
+  followee_id uuid not null references auth.users(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (follower_id, followee_id),
+  check (follower_id <> followee_id)
+);
+alter table public.user_follows enable row level security;
+revoke all on public.user_follows from public, anon, authenticated;
+
+create or replace function public.get_my_follow_graph()
+returns jsonb language sql stable security definer set search_path = public, auth set row_security = off
+as $$
+  select jsonb_build_object(
+    'following', coalesce((
+      select jsonb_agg(followee_id::text order by created_at desc)
+      from public.user_follows where follower_id = auth.uid()
+    ), '[]'::jsonb),
+    'followers', coalesce((
+      select jsonb_agg(follower_id::text order by created_at desc)
+      from public.user_follows where followee_id = auth.uid()
+    ), '[]'::jsonb)
+  )
+  where auth.uid() is not null
+$$;
+
+create or replace function public.are_mutual_followers(p_target_id uuid)
+returns boolean language sql stable security definer set search_path = public, auth set row_security = off
+as $$
+  select auth.uid() is not null and p_target_id is not null and p_target_id <> auth.uid()
+    and exists (select 1 from public.user_follows where follower_id = auth.uid() and followee_id = p_target_id)
+    and exists (select 1 from public.user_follows where follower_id = p_target_id and followee_id = auth.uid())
+$$;
+
+create or replace function public.set_my_follow(p_target_id uuid, p_following boolean)
+returns jsonb language plpgsql security definer set search_path = public, auth set row_security = off
+as $$
+declare now_following boolean; follows_me boolean;
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  if p_target_id is null or p_target_id = auth.uid() or p_following is null then
+    raise exception 'Invalid follow request';
+  end if;
+  if p_following then
+    insert into public.user_follows(follower_id, followee_id)
+    values (auth.uid(), p_target_id) on conflict do nothing;
+  else
+    delete from public.user_follows where follower_id = auth.uid() and followee_id = p_target_id;
+  end if;
+  select exists (select 1 from public.user_follows where follower_id = auth.uid() and followee_id = p_target_id)
+    into now_following;
+  select exists (select 1 from public.user_follows where follower_id = p_target_id and followee_id = auth.uid())
+    into follows_me;
+  update public.profiles
+    set following_count = (select count(*) from public.user_follows where follower_id = auth.uid()),
+        updated_at = now()
+    where auth_user_id = auth.uid();
+  update public.profiles
+    set followers_count = (select count(*) from public.user_follows where followee_id = p_target_id),
+        updated_at = now()
+    where auth_user_id = p_target_id;
+  return jsonb_build_object(
+    'is_following', now_following,
+    'follows_me', follows_me,
+    'is_mutual', now_following and follows_me
+  );
+end $$;
+
+revoke all on function public.get_my_follow_graph(), public.are_mutual_followers(uuid),
+  public.set_my_follow(uuid,boolean) from public, anon;
+grant execute on function public.get_my_follow_graph(), public.are_mutual_followers(uuid),
+  public.set_my_follow(uuid,boolean) to authenticated;
+
+-- A conversation is readable/sendable only when every other participant is a mutual follow.
+create or replace function public.is_chat_member(p_conversation_id uuid)
+returns boolean language sql stable security definer set search_path = public, auth set row_security = off
+as $$
+  select auth.uid() is not null
+    and exists (
+      select 1 from public.chat_members mine
+      where mine.conversation_id = p_conversation_id and mine.user_id = auth.uid()
+    )
+    and not exists (
+      select 1 from public.chat_members other_member
+      where other_member.conversation_id = p_conversation_id
+        and other_member.user_id <> auth.uid()
+        and not public.are_mutual_followers(other_member.user_id)
+    )
+$$;
+drop policy if exists "creator adds members" on public.chat_members;
+create policy "creator adds mutually-following members" on public.chat_members for insert to authenticated
+with check (
+  public.is_chat_creator(conversation_id)
+  and (user_id = auth.uid() or public.are_mutual_followers(user_id))
+);
+
+-- Per-user translations are private. The original chat message remains in local chat history;
+-- only translated variants are synchronized, scoped to the signed-in user and message id.
+create table if not exists public.my_message_translations (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  message_id text not null check (length(message_id) between 1 and 128),
+  target_language text not null check (target_language in ('en','hi','ur','ar','es','fr')),
+  translated_text text not null check (length(translated_text) between 1 and 12000),
+  updated_at timestamptz not null default now(),
+  primary key (user_id, message_id, target_language)
+);
+alter table public.my_message_translations enable row level security;
+revoke all on public.my_message_translations from public, anon, authenticated;
+
+create or replace function public.get_my_message_translations(p_message_ids text[], p_target_language text)
+returns table(message_id text, translated_text text)
+language sql stable security definer set search_path = public, auth set row_security = off
+as $$
+  select t.message_id, t.translated_text
+  from public.my_message_translations t
+  where auth.uid() is not null and t.user_id = auth.uid()
+    and t.target_language = p_target_language and t.message_id = any(p_message_ids)
+$$;
+
+create or replace function public.save_my_message_translations(p_translations jsonb, p_target_language text)
+returns void language plpgsql security definer set search_path = public, auth set row_security = off
+as $$
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  if p_target_language is null or p_target_language not in ('en','hi','ur','ar','es','fr') then
+    raise exception 'Unsupported language';
+  end if;
+  if p_translations is null or jsonb_typeof(p_translations) <> 'array' or jsonb_array_length(p_translations) > 25 then
+    raise exception 'Invalid translation batch';
+  end if;
+  if exists (
+    select 1 from jsonb_array_elements(p_translations) as entry(item)
+    where jsonb_typeof(item) <> 'object'
+      or length(coalesce(item->>'message_id','')) not between 1 and 128
+      or length(coalesce(item->>'translated_text','')) not between 1 and 12000
+  ) then
+    raise exception 'Invalid translation item';
+  end if;
+  insert into public.my_message_translations(user_id, message_id, target_language, translated_text, updated_at)
+  select auth.uid(), item->>'message_id', p_target_language, item->>'translated_text', now()
+  from jsonb_array_elements(p_translations) as entry(item)
+  on conflict (user_id, message_id, target_language) do update
+    set translated_text = excluded.translated_text, updated_at = excluded.updated_at;
+end $$;
+
+revoke all on function public.get_my_message_translations(text[],text),
+  public.save_my_message_translations(jsonb,text) from public, anon;
+grant execute on function public.get_my_message_translations(text[],text),
+  public.save_my_message_translations(jsonb,text) to authenticated;
+
+-- Private 1:1 call rooms. The room is stable per participant pair so either
+-- authenticated client can join it after the server verifies mutual follow.
+create table if not exists public.call_rooms (
+  id uuid primary key default gen_random_uuid(),
+  participant_low uuid not null references auth.users(id) on delete cascade,
+  participant_high uuid not null references auth.users(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (participant_low, participant_high),
+  check (participant_low < participant_high)
+);
+alter table public.call_rooms enable row level security;
+revoke all on public.call_rooms from public, anon, authenticated;
+
+create or replace function public.is_call_room_member(p_room_id uuid)
+returns boolean language sql stable security definer
+set search_path = public, auth set row_security = off
+as $$
+  select auth.uid() is not null and (
+    exists (
+      select 1 from public.call_rooms
+      where id = p_room_id
+        and auth.uid() in (participant_low, participant_high)
+        and public.are_mutual_followers(
+          case when auth.uid() = participant_low then participant_high else participant_low end
+        )
+    )
+    or public.is_call_session_member(p_room_id)
+  )
+$$;
+revoke all on function public.is_call_room_member(uuid) from public, anon;
+grant execute on function public.is_call_room_member(uuid) to authenticated;
+
+drop policy if exists "call participants read rooms" on public.call_rooms;
+create policy "call participants read rooms" on public.call_rooms for select to authenticated
+using (public.is_call_room_member(id));
+grant select on public.call_rooms to authenticated;
+
+create or replace function public.ensure_call_room(p_target_id uuid)
+returns uuid language plpgsql security definer
+set search_path = public, auth set row_security = off
+as $$
+declare
+  v_low uuid;
+  v_high uuid;
+  v_room_id uuid;
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  if p_target_id is null or p_target_id = auth.uid() then raise exception 'Invalid call participant'; end if;
+  if not public.are_mutual_followers(p_target_id) then
+    raise exception 'Calls require a mutual follow';
+  end if;
+  v_low := least(auth.uid(), p_target_id);
+  v_high := greatest(auth.uid(), p_target_id);
+  insert into public.call_rooms(participant_low, participant_high)
+  values (v_low, v_high)
+  on conflict (participant_low, participant_high)
+  do update set updated_at = now()
+  returning id into v_room_id;
+  return v_room_id;
+end $$;
+revoke all on function public.ensure_call_room(uuid) from public, anon;
+grant execute on function public.ensure_call_room(uuid) to authenticated;
+
+create table if not exists public.call_sessions (
+  id uuid primary key default gen_random_uuid(),
+  created_by uuid not null references auth.users(id) on delete cascade,
+  call_type text not null check (call_type in ('audio', 'video')),
+  status text not null default 'ringing'
+    check (status in ('ringing', 'active', 'ended', 'rejected', 'busy', 'canceled', 'missed')),
+  created_at timestamptz not null default now(),
+  answered_at timestamptz,
+  ended_at timestamptz
+);
+create index if not exists call_sessions_status_idx on public.call_sessions(status, created_at desc);
+
+create table if not exists public.call_participants (
+  call_id uuid not null references public.call_sessions(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  role text not null check (role in ('caller', 'invitee')),
+  status text not null default 'ringing'
+    check (status in ('ringing', 'accepted', 'rejected', 'busy', 'left')),
+  joined_at timestamptz,
+  primary key (call_id, user_id)
+);
+create index if not exists call_participants_user_status_idx on public.call_participants(user_id, status);
+alter table public.call_sessions enable row level security;
+alter table public.call_participants enable row level security;
+revoke all on public.call_sessions, public.call_participants from public, anon, authenticated;
+
+create or replace function public.is_call_session_member(p_call_id uuid)
+returns boolean language sql stable security definer
+set search_path = public, auth set row_security = off
+as $$
+  select auth.uid() is not null and exists (
+    select 1 from public.call_participants p
+    where p.call_id = p_call_id and p.user_id = auth.uid()
+  )
+$$;
+revoke all on function public.is_call_session_member(uuid) from public, anon;
+grant execute on function public.is_call_session_member(uuid) to authenticated;
+drop policy if exists "participants read own call sessions" on public.call_sessions;
+create policy "participants read own call sessions" on public.call_sessions
+  for select to authenticated using (public.is_call_session_member(id));
+drop policy if exists "participants read call members" on public.call_participants;
+create policy "participants read call members" on public.call_participants
+  for select to authenticated using (public.is_call_session_member(call_id));
+grant select on public.call_sessions, public.call_participants to authenticated;
+
+create or replace function public.create_call_session(p_target_ids uuid[], p_call_type text)
+returns uuid language plpgsql security definer
+set search_path = public, auth set row_security = off
+as $$
+declare
+  v_call_id uuid;
+  v_target uuid;
+  v_ids uuid[];
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  if p_call_type not in ('audio', 'video') then raise exception 'Invalid call type'; end if;
+  if p_target_ids is null or cardinality(p_target_ids) < 1 or cardinality(p_target_ids) > 7 then
+    raise exception 'Calls support one to seven invited participants';
+  end if;
+  select array_agg(distinct target_id) into v_ids
+    from unnest(p_target_ids) as target_id
+    where target_id is not null and target_id <> auth.uid();
+  if cardinality(v_ids) is null or cardinality(v_ids) <> cardinality(p_target_ids) then
+    raise exception 'Invalid or duplicate call participant';
+  end if;
+  foreach v_target in array v_ids loop
+    if not public.are_mutual_followers(v_target) then
+      raise exception 'Calls require mutual follows with every participant';
+    end if;
+  end loop;
+  if exists (
+    select 1 from public.call_participants p
+    join public.call_sessions s on s.id = p.call_id
+    where p.user_id = any(array_append(v_ids, auth.uid()))
+      and p.status in ('ringing', 'accepted')
+      and s.status in ('ringing', 'active')
+  ) then raise exception 'A participant is already in a call'; end if;
+
+  insert into public.call_sessions(created_by, call_type)
+    values (auth.uid(), p_call_type) returning id into v_call_id;
+  insert into public.call_participants(call_id, user_id, role, status, joined_at)
+    values (v_call_id, auth.uid(), 'caller', 'accepted', now());
+  insert into public.call_participants(call_id, user_id, role)
+    select v_call_id, target_id, 'invitee' from unnest(v_ids) as target_id;
+  return v_call_id;
+end $$;
+revoke all on function public.create_call_session(uuid[], text) from public, anon;
+grant execute on function public.create_call_session(uuid[], text) to authenticated;
+
+create or replace function public.respond_to_call_session(p_call_id uuid, p_action text)
+returns text language plpgsql security definer
+set search_path = public, auth set row_security = off
+as $$
+declare
+  v_call public.call_sessions;
+  v_participant public.call_participants;
+  v_pending int;
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  if p_action not in ('accept', 'reject', 'busy', 'cancel', 'end', 'leave') then
+    raise exception 'Invalid call action';
+  end if;
+  select * into v_call from public.call_sessions where id = p_call_id for update;
+  if not found then raise exception 'Call not found'; end if;
+  select * into v_participant from public.call_participants
+    where call_id = p_call_id and user_id = auth.uid() for update;
+  if not found then raise exception 'Not a call participant'; end if;
+
+  if p_action = 'cancel' then
+    if v_call.created_by <> auth.uid() or v_call.status <> 'ringing' then
+      raise exception 'Only the caller can cancel a ringing call';
+    end if;
+    update public.call_sessions set status = 'canceled', ended_at = now() where id = p_call_id;
+  elsif p_action = 'accept' then
+    if v_participant.status <> 'ringing' or v_call.status <> 'ringing' then
+      raise exception 'Call is no longer available';
+    end if;
+    update public.call_participants set status = 'accepted', joined_at = now()
+      where call_id = p_call_id and user_id = auth.uid();
+    update public.call_sessions set status = 'active', answered_at = coalesce(answered_at, now())
+      where id = p_call_id;
+  elsif p_action in ('reject', 'busy') then
+    if v_participant.status <> 'ringing' or v_call.status <> 'ringing' then
+      raise exception 'Call is no longer ringing';
+    end if;
+    update public.call_participants set status = p_action
+      where call_id = p_call_id and user_id = auth.uid();
+    select count(*) into v_pending from public.call_participants
+      where call_id = p_call_id and role = 'invitee' and status = 'ringing';
+    if v_pending = 0 then
+      update public.call_sessions set status = p_action, ended_at = now()
+        where id = p_call_id and status = 'ringing';
+    end if;
+  else
+    if v_participant.status <> 'accepted' then raise exception 'Call is not active for this participant'; end if;
+    update public.call_participants set status = 'left'
+      where call_id = p_call_id and user_id = auth.uid();
+    if not exists (select 1 from public.call_participants where call_id = p_call_id and status = 'accepted') then
+      update public.call_sessions set status = 'ended', ended_at = now() where id = p_call_id;
+    end if;
+  end if;
+  return (select status from public.call_sessions where id = p_call_id);
+end $$;
+revoke all on function public.respond_to_call_session(uuid, text) from public, anon;
+grant execute on function public.respond_to_call_session(uuid, text) to authenticated;
+
+create or replace function public.is_current_user_call_channel()
+returns boolean language sql stable security definer
+set search_path = public, auth, realtime set row_security = off
+as $$
+  select auth.uid() is not null and (
+    exists (
+      select 1 from public.call_rooms r
+      where realtime.topic() = 'call_' || r.id::text
+        and auth.uid() in (r.participant_low, r.participant_high)
+        and public.are_mutual_followers(
+          case when auth.uid() = r.participant_low then r.participant_high else r.participant_low end
+        )
+    )
+    or exists (
+      select 1 from public.call_participants p
+      join public.call_sessions s on s.id = p.call_id
+      where realtime.topic() = 'call_' || s.id::text
+        and p.user_id = auth.uid()
+        and p.status in ('ringing', 'accepted')
+        and s.status in ('ringing', 'active')
+    )
+  )
+$$;
+revoke all on function public.is_current_user_call_channel() from public, anon;
+grant execute on function public.is_current_user_call_channel() to authenticated;
+
+drop policy if exists "mutual followers receive private call signaling" on realtime.messages;
+create policy "mutual followers receive private call signaling" on realtime.messages
+for select to authenticated
+using (realtime.messages.extension = 'broadcast' and public.is_current_user_call_channel());
+drop policy if exists "mutual followers send private call signaling" on realtime.messages;
+create policy "mutual followers send private call signaling" on realtime.messages
+for insert to authenticated
+with check (realtime.messages.extension = 'broadcast' and public.is_current_user_call_channel());
+
+alter table public.app_config
+  add column if not exists calling_mode text not null default 'WEBRTC',
+  add column if not exists agora_app_id text not null default '';
+
+alter table public.app_config
+  drop constraint if exists app_config_calling_mode_check;
+alter table public.app_config
+  add constraint app_config_calling_mode_check
+  check (calling_mode in ('WEBRTC', 'AGORA', 'AUTO'));
+
+create or replace function public.admin_update_calling_config(
+  p_token text,
+  p_calling_mode text,
+  p_agora_app_id text
+) returns void language plpgsql security definer
+set search_path = public, auth
+as $$
+declare
+  v_mode text := upper(trim(coalesce(p_calling_mode, '')));
+  v_app_id text := trim(coalesce(p_agora_app_id, ''));
+begin
+  perform public._require_admin(p_token);
+  if v_mode not in ('WEBRTC', 'AGORA', 'AUTO') then
+    raise exception 'Invalid calling mode';
+  end if;
+  if v_mode in ('AGORA', 'AUTO') and v_app_id !~ '^[A-Fa-f0-9]{32}$' then
+    raise exception 'Agora App ID must be 32 hexadecimal characters';
+  end if;
+  update public.app_config
+    set calling_mode = v_mode,
+        agora_app_id = v_app_id
+    where id = 1;
+end
+$$;
+revoke all on function public.admin_update_calling_config(text, text, text) from public, anon;
+grant execute on function public.admin_update_calling_config(text, text, text) to authenticated;
+
+create table if not exists public.fcm_devices (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  fcm_token text not null unique,
+  updated_at timestamptz not null default now()
+);
+alter table public.fcm_devices enable row level security;
+drop policy if exists "users manage own FCM devices" on public.fcm_devices;
+create policy "users manage own FCM devices" on public.fcm_devices
+  for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+grant select, insert, update, delete on public.fcm_devices to authenticated;
+
+do $$ begin
+  alter publication supabase_realtime add table public.call_sessions;
+exception when duplicate_object then null;
+when undefined_object then raise notice 'Realtime publication is unavailable';
+end $$;
+do $$ begin
+  alter publication supabase_realtime add table public.call_participants;
+exception when duplicate_object then null;
+when undefined_object then raise notice 'Realtime publication is unavailable';
+end $$;

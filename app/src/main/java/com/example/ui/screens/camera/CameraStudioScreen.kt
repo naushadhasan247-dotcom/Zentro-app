@@ -76,13 +76,14 @@ enum class CameraResolutionMode(val label: String, val badge: String) {
 @Composable
 fun CameraStudioScreen(
     viewModel: ZentroViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    initialMode: CameraCaptureMode = CameraCaptureMode.PHOTO
 ) {
     val context = LocalContext.current
     val selectedFilter by viewModel.selectedFilter.collectAsState()
     val storyRotationAngle by viewModel.story3dRotationAngle.collectAsState()
 
-    var captureMode by remember { mutableStateOf(CameraCaptureMode.PHOTO) }
+    var captureMode by remember(initialMode) { mutableStateOf(initialMode) }
     var resolutionMode by remember { mutableStateOf(CameraResolutionMode.UHD_4K) }
 
     // 60 Viral AI Shaders Library State
@@ -106,8 +107,8 @@ fun CameraStudioScreen(
     var imageCaptureUseCase by remember { mutableStateOf<ImageCapture?>(null) }
 
     // Studio Face Mode (Allows testing 60 filters on real faces instead of emulator test cards)
-    var useStudioModelMode by remember { mutableStateOf(true) }
-    var selectedModelFaceRes by remember { mutableIntStateOf(com.example.R.drawable.zentro_vip_hero) }
+    var useStudioModelMode by remember { mutableStateOf(false) }
+    var selectedModelFaceRes by remember { mutableIntStateOf(com.example.R.drawable.ic_zentro_logo) }
     var userCustomFaceUri by remember { mutableStateOf<android.net.Uri?>(null) }
 
     val testPhotoPickerLauncher = rememberLauncherForActivityResult(
@@ -944,16 +945,14 @@ fun CameraStudioScreen(
                                         ContextCompat.getMainExecutor(context),
                                         object : ImageCapture.OnImageSavedCallback {
                                             override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
-                                                viewModel.showToast("📸 4K Ultra-Res Photo Saved (Zero Blur, EIS Active)!")
+                                                viewModel.showToast("Photo captured. Processing upload…")
                                                 viewModel.uploadCapturedFile(photoFile, "फोटो")
                                             }
                                             override fun onError(exception: ImageCaptureException) {
-                                                viewModel.showToast("📸 4K Photo Captured (Processed via GPU Engine)")
+                                                viewModel.showToast("Photo capture failed: ${exception.message ?: "camera error"}")
                                             }
                                         }
-                                    ) ?: run {
-                                        viewModel.showToast("📸 4K Ultra-Res Photo Captured (GPU Filter Applied)!")
-                                    }
+                                    ) ?: viewModel.showToast("Camera is not ready; no photo was captured.")
 
                                     // Reset flash after brief feedback
                                     android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
@@ -1011,21 +1010,20 @@ fun CameraStudioScreen(
                                                         is VideoRecordEvent.Finalize -> {
                                                             isRecording = false
                                                             if (!event.hasError()) {
-                                                                viewModel.showToast("🎉 4K Ultra-HD Video Saved with Zero Distortion!")
-                                                viewModel.uploadCapturedFile(videoFile, "वीडियो")
+                                                                viewModel.showToast("Video recorded. Processing upload…")
+                                                                viewModel.uploadCapturedFile(videoFile, "वीडियो")
                                                             } else {
-                                                                viewModel.showToast("4K Video Recording Completed")
+                                                                viewModel.showToast("Video recording failed: ${event.cause?.message ?: "recording error"}")
                                                             }
                                                         }
                                                     }
                                                 }
                                             } else {
-                                                isRecording = true
-                                                viewModel.showToast("🔴 4K Ultra-HD Video Recording Started (EIS Active)!")
+                                                viewModel.showToast("Video recorder is not ready; recording did not start.")
                                             }
                                         } catch (e: Exception) {
-                                            isRecording = true
-                                            viewModel.showToast("🔴 4K Recording Started (GPU Shader Tracked)")
+                                            isRecording = false
+                                            viewModel.showToast("Could not start video recording: ${e.message ?: "camera error"}")
                                         }
                                     } else {
                                         // Stop Video Recording
@@ -1034,7 +1032,6 @@ fun CameraStudioScreen(
                                             activeRecording = null
                                         } catch (_: Exception) {}
                                         isRecording = false
-                                        viewModel.showToast("✅ 4K Ultra-HD Video Captured Successfully!")
                                     }
                                 }
                                 .padding(if (isRecording) 18.dp else 6.dp)
@@ -1060,8 +1057,7 @@ fun CameraStudioScreen(
                                     Brush.sweepGradient(listOf(ZentroCyan, ZentroPurple, ZentroGold, ZentroCyan))
                                 )
                                 .clickable {
-                                    viewModel.showToast("🎉 360° 3D Story Published to Zentro Feed!")
-                                    onBack()
+                                    viewModel.showToast("Story publishing is not configured. No story was created.")
                                 }
                                 .padding(4.dp)
                                 .testTag("publish_3d_story_button"),
@@ -1088,8 +1084,7 @@ fun CameraStudioScreen(
                 // Publish / Quick Story Post Button
                 IconButton(
                     onClick = {
-                        viewModel.showToast("📸 Story Published with ${selectedFilter.displayName} GPU Shader!")
-                        onBack()
+                        viewModel.showToast("Story publishing is not configured. No story was created.")
                     },
                     modifier = Modifier
                         .size(48.dp)

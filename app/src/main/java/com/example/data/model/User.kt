@@ -32,11 +32,6 @@ data class User(
     @ColumnInfo(defaultValue = "0") val isGoldVip: Boolean = false
 ) {
     companion object {
-        const val VIP_EMAIL = "noushadalam5507@gmail.com"
-        const val VIP_NAME = "MD नौशाद आलम"
-        const val VIP_USERNAME = "noushadalam5507"
-        const val VIP_BIO = "Founder & VIP Global Administrator of Nestroflox • Silicon Systems Architect"
-
         fun formatFollowers(raw: Long): String {
             return when {
                 raw >= 100_000_000L -> "100M"
@@ -46,50 +41,36 @@ data class User(
             }
         }
 
-        fun createProfile(email: String, customName: String? = null, verified: Boolean = false): User {
+        fun createProfile(
+            email: String,
+            customName: String? = null,
+            verified: Boolean = false,
+            avatarUrl: String = "",
+            authId: String? = null
+        ): User {
             val normalized = email.trim().lowercase()
-            return if (verified && AppConfig.isAdminEmail(normalized)) {
-                User(
-                    id = "vip_admin_naushad",
-                    email = normalized,
-                    fullName = VIP_NAME,
-                    username = VIP_USERNAME,
-                    bio = VIP_BIO,
-                    avatarUrl = "zentro_vip_hero",
-                    isVerified = true,
-                    followersDisplay = "0",
-                    followingDisplay = "0",
-                    postsDisplay = "0",
-                    rawFollowers = 0L,
-                    rawFollowing = 0L,
-                    rawPosts = 0L,
-                    isVipAdmin = true,
-                    isPrivate = false,
-                    isPro = true,
-                    isGoldVip = true
-                )
-            } else {
-                val fallbackHandle = normalized.substringBefore("@").replace(".", "_")
-                User(
-                    id = "user_${System.currentTimeMillis()}",
-                    email = normalized,
-                    fullName = customName?.takeIf { it.isNotBlank() } ?: fallbackHandle.replaceFirstChar { it.uppercase() },
-                    username = fallbackHandle,
-                    bio = "Native 120Hz Creator on Nestroflox ✨",
-                    avatarUrl = "",
-                    isVerified = false,
-                    followersDisplay = "0",
-                    followingDisplay = "0",
-                    postsDisplay = "0",
-                    rawFollowers = 0L,
-                    rawFollowing = 0L,
-                    rawPosts = 0L,
-                    isVipAdmin = false,
-                    isPrivate = false,
-                    isPro = false,
-                    isGoldVip = false
-                )
-            }
+            val handle = normalized.substringBefore("@").replace(".", "_")
+            val isAdmin = verified && AppConfig.isAdminEmail(normalized)
+            return User(
+                id = authId ?: "user_${System.currentTimeMillis()}",
+                email = normalized,
+                fullName = customName?.takeIf { it.isNotBlank() }
+                    ?: handle.replaceFirstChar { it.uppercase() },
+                username = handle,
+                bio = "",
+                avatarUrl = avatarUrl,
+                isVerified = verified,
+                followersDisplay = "0",
+                followingDisplay = "0",
+                postsDisplay = "0",
+                rawFollowers = 0L,
+                rawFollowing = 0L,
+                rawPosts = 0L,
+                isVipAdmin = isAdmin,
+                isPrivate = false,
+                isPro = false,
+                isGoldVip = false
+            )
         }
 
         fun createUsernameProfile(

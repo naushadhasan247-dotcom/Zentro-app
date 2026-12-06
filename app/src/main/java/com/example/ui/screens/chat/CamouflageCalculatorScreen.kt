@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,11 +23,9 @@ import com.example.ui.theme.*
 fun CamouflageCalculatorScreen(
     expectedPin: String = "1234",
     onPinCorrect: () -> Unit,
-    onVoiceUnlockTriggered: () -> Unit,
     onEmergencyExit: () -> Unit
 ) {
     var displayValue by remember { mutableStateOf("0") }
-    var currentExpression by remember { mutableStateOf("") }
     var pinBuffer by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
@@ -43,17 +40,12 @@ fun CamouflageCalculatorScreen(
     }
 
     fun onEquals() {
-        if (pinBuffer.endsWith(expectedPin) || pinBuffer == expectedPin || displayValue == expectedPin) {
+        if (pinBuffer == expectedPin) {
             onPinCorrect()
             return
         }
-        try {
-            // Simple calculator evaluation fallback
-            val cleaned = displayValue.replace("×", "*").replace("÷", "/")
-            displayValue = (displayValue.toIntOrNull()?.times(2) ?: 42).toString()
-        } catch (_: Exception) {
-            displayValue = "0"
-        }
+        displayValue = "Error"
+        errorMessage = "Incorrect PIN"
         pinBuffer = ""
     }
 
@@ -86,28 +78,12 @@ fun CamouflageCalculatorScreen(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "System Calculator • Privacy Mode Active",
+                    text = "Privacy screen active",
                     fontSize = 11.sp,
                     color = Color(0xFF7E8094)
                 )
             }
 
-            // Quick Voice Unlock Sim Button (for testability in emulator)
-            IconButton(
-                onClick = onVoiceUnlockTriggered,
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF2E3142))
-                    .testTag("voice_unlock_sim_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Mic,
-                    contentDescription = "Simulate Voice 'chat unlock'",
-                    tint = ZentroCyan,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
         }
 
         // Calculator LCD Display
@@ -118,7 +94,7 @@ fun CamouflageCalculatorScreen(
             horizontalAlignment = Alignment.End
         ) {
             Text(
-                text = "Hint: Type PIN '$expectedPin' then press =",
+                text = "Enter the configured PIN and press = to resume.",
                 fontSize = 12.sp,
                 color = Color(0xFF7E8094),
                 modifier = Modifier.padding(bottom = 8.dp)
@@ -133,6 +109,9 @@ fun CamouflageCalculatorScreen(
                 textAlign = TextAlign.End,
                 modifier = Modifier.testTag("calculator_lcd_display")
             )
+            errorMessage?.let { message ->
+                Text(message, color = Color(0xFFFF5252), fontSize = 11.sp)
+            }
         }
 
         // Calculator Keypad
@@ -141,7 +120,7 @@ fun CamouflageCalculatorScreen(
             listOf("7", "8", "9", "×"),
             listOf("4", "5", "6", "-"),
             listOf("1", "2", "3", "+"),
-            listOf("0", ".", "Voice", "=")
+            listOf("0", ".", "DEL", "=")
         )
 
         Column(
@@ -157,7 +136,7 @@ fun CamouflageCalculatorScreen(
                 ) {
                     row.forEach { key ->
                         val isOperator = key in listOf("÷", "×", "-", "+", "=")
-                        val isSpecial = key in listOf("C", "±", "%", "Voice")
+                        val isSpecial = key in listOf("C", "±", "%", "DEL")
 
                         val btnColor = when {
                             key == "=" -> ZentroCyan
@@ -177,7 +156,10 @@ fun CamouflageCalculatorScreen(
                                 when (key) {
                                     "C" -> onClear()
                                     "=" -> onEquals()
-                                    "Voice" -> onVoiceUnlockTriggered()
+                                    "DEL" -> {
+                                        displayValue = displayValue.dropLast(1).ifEmpty { "0" }
+                                        pinBuffer = pinBuffer.dropLast(1)
+                                    }
                                     "÷", "×", "-", "+" -> {
                                         displayValue = "$displayValue $key "
                                     }

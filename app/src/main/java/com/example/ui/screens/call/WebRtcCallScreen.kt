@@ -29,8 +29,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import android.view.SurfaceView
 import org.webrtc.SurfaceViewRenderer
-import com.example.ui.components.VipVerifiedBadge
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.ZentroViewModel
 import kotlin.math.cos
@@ -44,18 +44,15 @@ private val ChromeMid = Color(0xFFB0BEC5)
 private val ChromeBase = Color(0xFF37474F)
 
 /**
- * Ultra-Premium 4K Native WebRTC Call Screen
- * Featuring:
- * 1. Translucent Deep-Purple Glass layout with glowing neon frames.
- * 2. Animated neon liquid wave moving with voice for Audio Calls.
- * 3. Shiny 3D Chrome metallic pills with pulsing neon auras for call controls.
+ * WebRTC call screen. The UI does not claim a fixed video resolution or audio codec;
+ * those are negotiated by the peer connection and vary by device and network.
  */
 @Composable
-fun Agora4KCallScreen(
+fun WebRtcCallScreen(
     viewModel: ZentroViewModel,
     onEndCall: () -> Unit
 ) {
-    val callState by viewModel.agoraManager.callState.collectAsState()
+    val callState by viewModel.callManager.callState.collectAsState()
 
     val minutes = callState.callDurationSeconds / 60
     val seconds = callState.callDurationSeconds % 60
@@ -109,9 +106,9 @@ fun Agora4KCallScreen(
             )
     ) {
         // ==============================================================
-        // 1. 4K VIDEO CALL VIEW OR ANIMATED NEON LIQUID WAVE AUDIO VIEW
+        // 1. WebRTC video view or animated audio-call view
         // ==============================================================
-        if (callState.isCameraOn && callState.isVideoCall) {
+        if (callState.isVideoCall) {
             // Video Call: Glowing Framed Video Window with Translucent Deep Purple Border
             Box(
                 modifier = Modifier
@@ -128,24 +125,32 @@ fun Agora4KCallScreen(
             ) {
                 val remoteUid = callState.remoteUid
                 if (remoteUid != null) {
-                    key(remoteUid) {
-                        AndroidView(
-                            modifier = Modifier.fillMaxSize(),
-                            factory = { ctx ->
-                                SurfaceViewRenderer(ctx).also { viewModel.agoraManager.setupRemoteVideo(it, remoteUid) }
-                            }
-                        )
+                    key(callState.engine, remoteUid) {
+                        if (callState.engine == com.example.service.CallEngine.AGORA) {
+                            AndroidView(
+                                modifier = Modifier.fillMaxSize(),
+                                factory = { ctx ->
+                                    SurfaceView(ctx).also {
+                                        remoteUid.toIntOrNull()?.let { uid ->
+                                            viewModel.callManager.setupRemoteVideo(it, uid)
+                                        }
+                                    }
+                                }
+                            )
+                        } else {
+                            AndroidView(
+                                modifier = Modifier.fillMaxSize(),
+                                factory = { ctx ->
+                                    SurfaceViewRenderer(ctx).also {
+                                        viewModel.callManager.setupRemoteVideo(it, remoteUid)
+                                    }
+                                }
+                            )
+                        }
                     }
                 } else {
-                    Image(
-                        painter = painterResource(id = com.example.R.drawable.zentro_vip_hero),
-                        contentDescription = "Waiting for peer video",
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                        alpha = 0.55f
-                    )
                     Text(
-                        text = callState.errorMessage ?: callState.statusText,
+                        text = callState.errorMessage ?: "Waiting for remote video",
                         color = Color.White,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
@@ -326,7 +331,7 @@ fun Agora4KCallScreen(
                             Icon(Icons.Default.GraphicEq, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "4K Crystal Voice Active • Liquid Wave Sync",
+                                text = if (callState.statusText == "Connected") "WebRTC audio connected" else callState.statusText,
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
@@ -337,7 +342,7 @@ fun Agora4KCallScreen(
                     Spacer(modifier = Modifier.height(6.dp))
 
                     Text(
-                        text = "Dolby Voice Engine • 24-bit 96kHz Lossless",
+                        text = "Audio quality depends on device and network",
                         fontSize = 10.sp,
                         color = Color(0xFFC7CDDE)
                     )
@@ -346,7 +351,7 @@ fun Agora4KCallScreen(
         }
 
         // ==============================================================
-        // 2. TOP HUD: 4K TELEMETRY & CALL DURATION
+        // 2. Call status and duration
         // ==============================================================
         Column(
             modifier = Modifier
@@ -366,10 +371,6 @@ fun Agora4KCallScreen(
                         fontWeight = FontWeight.Bold,
                         color = Color.White
                     )
-                    if (callState.isPeerVerified) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                        VipVerifiedBadge()
-                    }
                 }
 
                 Surface(
@@ -400,7 +401,12 @@ fun Agora4KCallScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // 4K Telemetry Glass Card
+            // Connection status (no unmeasured quality values are shown).
+            val statusColor = when {
+                callState.errorMessage != null -> Color(0xFFFF5252)
+                callState.statusText == "Connected" -> Color(0xFF00FF87)
+                else -> Color(0xFFFFC857)
+            }
             Surface(
                 shape = RoundedCornerShape(10.dp),
                 color = Color(0x95100724),
@@ -412,31 +418,30 @@ fun Agora4KCallScreen(
                             modifier = Modifier
                                 .size(6.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFF00FF87))
+                                .background(statusColor)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Native WebRTC • ${callState.errorMessage ?: callState.statusText} • ${callState.channelName}",
+                            text = "${callState.engine.name} • ${callState.errorMessage ?: callState.statusText}",
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             color = NeonCyan
                         )
                     }
                     Text(
-                        text = "Resolution: ${callState.videoResolution} • ${callState.frameRate}FPS • Bitrate: ${String.format("%.1f", callState.bitrateMbps)} Mbps",
+                        text = if (callState.engine == com.example.service.CallEngine.AGORA) {
+                            "Agora managed media routing"
+                        } else {
+                            callState.iceRouteStatus
+                        },
                         fontSize = 9.sp,
                         color = Color.White
-                    )
-                    Text(
-                        text = "Latency: ${callState.latencyMs}ms • Codec: ${callState.videoCodec} • Loss: ${String.format("%.1f", callState.packetLossPercent)}%",
-                        fontSize = 9.sp,
-                        color = Color(0xFFC7CDDE)
                     )
                 }
             }
         }
 
-        // Floating Self Camera Preview (Picture in Picture for 4K Video Call)
+        // Floating local camera preview
         if (callState.isVideoCall && callState.isCameraOn) {
             Surface(
                 modifier = Modifier
@@ -452,14 +457,20 @@ fun Agora4KCallScreen(
                 color = Color(0xFF1B1134)
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    AndroidView(
-                        modifier = Modifier.fillMaxSize(),
-                        factory = { ctx ->
-                            SurfaceViewRenderer(ctx).also { viewModel.agoraManager.setupLocalVideo(it) }
-                        }
-                    )
+                    key(callState.engine) {
+                        AndroidView(
+                            modifier = Modifier.fillMaxSize(),
+                            factory = { ctx ->
+                                if (callState.engine == com.example.service.CallEngine.AGORA) {
+                                    SurfaceView(ctx).also { viewModel.callManager.setupLocalVideo(it) }
+                                } else {
+                                    SurfaceViewRenderer(ctx).also { viewModel.callManager.setupLocalVideo(it) }
+                                }
+                            }
+                        )
+                    }
                     Text(
-                        text = if (callState.isFrontCamera) "Front 4K" else "Rear 4K",
+                        text = if (callState.isFrontCamera) "Front" else "Rear",
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
                         color = NeonCyan,
@@ -490,7 +501,7 @@ fun Agora4KCallScreen(
                 auraColor = if (callState.isMuted) Color(0xFFFF1744) else NeonCyan,
                 pulseAlpha = pulseAura,
                 testTag = "call_mute_button",
-                onClick = { viewModel.agoraManager.toggleMute() }
+                onClick = { viewModel.callManager.toggleMute() }
             )
 
             if (callState.isVideoCall) {
@@ -501,7 +512,7 @@ fun Agora4KCallScreen(
                     auraColor = if (callState.isCameraOn) NeonPink else Color(0xFFFF1744),
                     pulseAlpha = pulseAura,
                     testTag = "call_camera_button",
-                    onClick = { viewModel.agoraManager.toggleCamera() }
+                    onClick = { viewModel.callManager.toggleCamera() }
                 )
 
                 // FLIP CAMERA CHROME PILL
@@ -511,35 +522,21 @@ fun Agora4KCallScreen(
                     auraColor = Color(0xFF7C4DFF),
                     pulseAlpha = pulseAura,
                     testTag = "call_flip_button",
-                    onClick = { viewModel.agoraManager.switchCamera() }
-                )
-            } else {
-                // SPEAKERPHONE TOGGLE FOR AUDIO CALL
-                var isSpeakerOn by remember { mutableStateOf(true) }
-                ChromeMetallicPillButton(
-                    icon = if (isSpeakerOn) Icons.Default.VolumeUp else Icons.Default.VolumeDown,
-                    label = if (isSpeakerOn) "Speaker" else "Earpiece",
-                    auraColor = if (isSpeakerOn) NeonCyan else Color(0xFF7C4DFF),
-                    pulseAlpha = pulseAura,
-                    testTag = "call_speaker_button",
-                    onClick = {
-                        isSpeakerOn = !isSpeakerOn
-                        viewModel.showToast(if (isSpeakerOn) "🔊 स्पीकरफोन चालू" else "📱 ईयरपीस चालू")
-                    }
-                )
-
-                // DOLBY HD AUDIO INFO CHROME PILL
-                ChromeMetallicPillButton(
-                    icon = Icons.Default.Headset,
-                    label = "HD Audio",
-                    auraColor = NeonCyan,
-                    pulseAlpha = pulseAura,
-                    testTag = "call_hd_audio_button",
-                    onClick = {
-                        viewModel.showToast("🎧 4K Ultra Audio Codec: Opus 48kHz HD Stereo")
-                    }
+                    onClick = { viewModel.callManager.switchCamera() }
                 )
             }
+
+            ChromeMetallicPillButton(
+                icon = if (callState.isSpeakerOn) Icons.Default.VolumeUp else Icons.Default.VolumeDown,
+                label = if (callState.isSpeakerOn) "Speaker" else "Earpiece",
+                auraColor = if (callState.isSpeakerOn) NeonCyan else Color(0xFF7C4DFF),
+                pulseAlpha = pulseAura,
+                testTag = "call_speaker_button",
+                onClick = {
+                    val speakerOn = viewModel.callManager.toggleSpeaker()
+                    viewModel.showToast(if (speakerOn) "🔊 Speaker on" else "📱 Earpiece on")
+                }
+            )
 
             // END CALL 3D CHROME CRIMSON PILL
             Box(
@@ -559,7 +556,7 @@ fun Agora4KCallScreen(
                         )
                     )
                     .clickable {
-                        viewModel.agoraManager.endCall()
+                        viewModel.callManager.endCall()
                         onEndCall()
                     }
                     .testTag("call_end_button"),

@@ -22,18 +22,11 @@ class SpeechRecognitionManager(private val context: Context) {
     val lastRecognizedText: StateFlow<String> = _lastRecognizedText.asStateFlow()
 
     var onLockChatTriggered: (() -> Unit)? = null
-    var onUnlockChatTriggered: (() -> Unit)? = null
     var onScrollUpTriggered: (() -> Unit)? = null
     var onScrollDownTriggered: (() -> Unit)? = null
     var onPanicLockTriggered: (() -> Unit)? = null
     var onFaceSwapCommandTriggered: ((String) -> Unit)? = null
     var onQuickCallTriggered: (() -> Unit)? = null
-    var onVoiceMatchFailed: ((String) -> Unit)? = null
-
-    // Voice Owner Authentication & Voice Match Security
-    var isVoiceMatchSecurityEnabled: Boolean = true
-    var isOwnerVoiceEnrolled: Boolean = true
-
     fun startListening() {
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
             _isListening.value = false
@@ -105,15 +98,9 @@ class SpeechRecognitionManager(private val context: Context) {
      * - "reel upar karo" or "scroll up" -> Scroll next reel
      * - "reel neeche karo" or "scroll down" -> Scroll previous reel
      */
-    fun processVoiceInput(spokenText: String, isSimulatedNonOwner: Boolean = false) {
+    fun processVoiceInput(spokenText: String) {
         val lower = spokenText.trim().lowercase()
         _lastRecognizedText.value = spokenText
-
-        // Voice Match Security (वॉयस बायोमेट्रिक्स सत्यापन)
-        if (isVoiceMatchSecurityEnabled && isSimulatedNonOwner) {
-            onVoiceMatchFailed?.invoke("❌ आवाज़ मैच नहीं हुई (Voice Mismatch)! केवल इस डिवाइस के मालिक की आवाज़ मान्य है।")
-            return
-        }
 
         when {
             // 1. Voice Panic Lock: "फोन लॉक", "phone lock", "lock phone", "phonelock"
@@ -147,9 +134,6 @@ class SpeechRecognitionManager(private val context: Context) {
             // 5. Anti-Intruder Chat Lock
             lower.contains("chat lock") || lower.contains("emergency hide") || lower.contains("hide chat") -> {
                 onLockChatTriggered?.invoke()
-            }
-            lower.contains("chat unlock") || lower.contains("unlock chat") -> {
-                onUnlockChatTriggered?.invoke()
             }
 
             // AI Video Face-Swap / Assistant commands

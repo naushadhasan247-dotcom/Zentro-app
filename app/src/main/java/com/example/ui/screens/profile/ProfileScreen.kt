@@ -34,6 +34,7 @@ import com.example.ui.components.ZentroOfficialLogo
 import com.example.data.model.User
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.ZentroViewModel
+import coil.compose.AsyncImage
 
 @Composable
 fun ProfileScreen(
@@ -43,6 +44,9 @@ fun ProfileScreen(
     onOpenStoryCamera: () -> Unit
 ) {
     val currentUser by viewModel.currentUser.collectAsState()
+    var blueTickAdProgress by remember(currentUser.id) {
+        mutableIntStateOf(viewModel.adManager.blueTickAdProgress(currentUser.id))
+    }
     val myFollowers by viewModel.myFollowers.collectAsState()
     val myFollowing by viewModel.myFollowing.collectAsState()
     val followingIds by viewModel.followingIds.collectAsState()
@@ -186,43 +190,6 @@ fun ProfileScreen(
                     }
                 }
 
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color(0xFF1E1438)
-                ) {
-                    Text(
-                        text = "🇮🇳 iPhone 4K",
-                        fontSize = 10.sp,
-                        color = Color(0xFF00E5FF),
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color(0xFF1E1438)
-                ) {
-                    Text(
-                        text = "⚡ 99%",
-                        fontSize = 10.sp,
-                        color = Color(0xFFFFD700),
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color(0xFF1E1438)
-                ) {
-                    Text(
-                        text = "VIP 4K",
-                        fontSize = 10.sp,
-                        color = Color(0xFF00E5FF),
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-
                 IconButton(
                     onClick = { viewModel.navigateTo("search") },
                     modifier = Modifier.size(32.dp).testTag("profile_search_button")
@@ -277,28 +244,19 @@ fun ProfileScreen(
                                         .padding(2.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Image(
-                                        painter = painterResource(id = com.example.R.drawable.zentro_vip_hero),
-                                        contentDescription = "Avatar",
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .clip(CircleShape),
-                                        contentScale = ContentScale.Crop
-                                    )
-
-                                    // PRO badge
-                                    Surface(
-                                        modifier = Modifier
-                                            .align(Alignment.BottomEnd),
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = Color(0xFF7C4DFF)
-                                    ) {
-                                        Text(
-                                            text = "PRO",
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color.White,
-                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                    if (currentUser.avatarUrl.isNotBlank()) {
+                                        AsyncImage(
+                                            model = currentUser.avatarUrl,
+                                            contentDescription = "Google profile photo",
+                                            modifier = Modifier.fillMaxSize().clip(CircleShape),
+                                            contentScale = ContentScale.Crop
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Default.Person,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(32.dp)
                                         )
                                     }
                                 }
@@ -338,7 +296,7 @@ fun ProfileScreen(
                                                     .padding(horizontal = 5.dp, vertical = 1.dp)
                                             )
                                         }
-                                        if (currentUser.isVerified || settings.blueTickVideosWatched >= 2) {
+                                        if (currentUser.isVerified) {
                                             Spacer(modifier = Modifier.width(4.dp))
                                             VipVerifiedBadge()
                                         }
@@ -382,6 +340,12 @@ fun ProfileScreen(
                                     }
 
                                     Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = currentUser.email,
+                                        color = Color(0xFF9EA7C4),
+                                        fontSize = 11.sp,
+                                        maxLines = 1
+                                    )
 
                                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                         Text(
@@ -742,7 +706,7 @@ fun ProfileScreen(
                                 color = Color(0xFF003B5C)
                             ) {
                                 Text(
-                                    text = "${settings.blueTickVideosWatched}/2 वीडियो",
+                                    text = if (currentUser.isVerified) "Verified" else "Not verified",
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color(0xFF00B0FF),
@@ -754,14 +718,18 @@ fun ProfileScreen(
                         Spacer(modifier = Modifier.height(6.dp))
 
                         Text(
-                            text = "50 फॉलोअर्स या 2 वीडियो देखकर तुरंत सक्रिय करें",
+                            text = "Creator verification",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = Color(0xFFFFD54F)
                         )
 
                         Text(
-                            text = "इंस्टाग्राम जैसा नियम: 50 फॉलोअर्स होने पर ब्लू टिक फ्री मिल जाता है! या शुरू में ही 2 वीडियो एड्स देखकर तुरंत ब्लू टिक अनलॉक करें!",
+                            text = if (currentUser.isVerified) {
+                                "यह verification status Supabase से मिला है।"
+                            } else {
+                                "Verification requests अभी backend में configure नहीं हैं। Ad views केवल इस device पर progress गिनते हैं; वे verification नहीं देते।"
+                            },
                             fontSize = 10.sp,
                             color = Color(0xFF9EA7C4),
                             lineHeight = 14.sp
@@ -769,9 +737,11 @@ fun ProfileScreen(
 
                         Spacer(modifier = Modifier.height(10.dp))
 
-                        // Big Action Button
                         Button(
-                            onClick = { viewModel.watchBlueTickVideo() },
+                            onClick = {
+                                viewModel.watchBlueTickProgressAd { blueTickAdProgress = it }
+                            },
+                            enabled = !currentUser.isVerified,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(40.dp)
@@ -800,7 +770,7 @@ fun ProfileScreen(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "पहला 4K वीडियो देखें (${settings.blueTickVideosWatched + 1}/2) - ब्लू टिक अनलॉक",
+                                        text = if (currentUser.isVerified) "Verified by Zentro" else "Watch completed ad • progress $blueTickAdProgress",
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = Color.White
@@ -968,7 +938,7 @@ fun ProfileScreen(
                 }
             }
 
-            // NOVA BOOSTER HUB (Screenshot 2: कमाई & ग्रोथ MONETIZED)
+            // External follower and game-like services are not connected.
             item {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -991,7 +961,7 @@ fun ProfileScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "Nova Booster हब (कमाई & ग्रोथ)",
+                                    text = "Growth services",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
@@ -1003,7 +973,7 @@ fun ProfileScreen(
                                 color = Color(0xFF382B14)
                             ) {
                                 Text(
-                                    text = "MONETIZED",
+                                    text = "UNAVAILABLE",
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color(0xFFFFD700),
@@ -1015,7 +985,7 @@ fun ProfileScreen(
                         Spacer(modifier = Modifier.height(6.dp))
 
                         Text(
-                            text = "1 रिवॉर्डेड वीडियो = +10 फॉलोअर्स या +15 Free Fire लाइक्स",
+                            text = "Follower boosts and Free Fire likes are not connected. No ad or reward is offered.",
                             fontSize = 10.sp,
                             color = Color(0xFF9EA7C4)
                         )
@@ -1027,25 +997,27 @@ fun ProfileScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Button(
-                                onClick = { viewModel.boostFollowers() },
+                                onClick = { },
+                                enabled = false,
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(36.dp),
                                 shape = RoundedCornerShape(18.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7C4DFF))
                             ) {
-                                Text("+10 Faction", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                Text("Unavailable", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
                             }
 
                             Button(
-                                onClick = { viewModel.boostFreeFireLikes() },
+                                onClick = { },
+                                enabled = false,
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(36.dp),
                                 shape = RoundedCornerShape(18.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB35900))
                             ) {
-                                Text("🎮 +15 FF लाइक्स", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                Text("Unavailable", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
                             }
                         }
                     }
@@ -1217,9 +1189,9 @@ fun ProfileScreen(
 
                         Spacer(modifier = Modifier.height(12.dp))
 
-                        // 2. ULTRA-PREMIUM GLASSMORPHIC BUTTON: Watch Ad for +15 Flashes & Free Fire UID Likes
                         Button(
-                            onClick = { viewModel.watchAdForFreeFireUidBoost(gamingUid) },
+                            onClick = { },
+                            enabled = false,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
@@ -1261,7 +1233,7 @@ fun ProfileScreen(
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = "Watch Ad for +15 Flashes & FF Likes",
+                                        text = "Free Fire likes service unavailable",
                                         fontSize = 12.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = Color.White
@@ -1280,68 +1252,6 @@ fun ProfileScreen(
                                         )
                                     }
                                 }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // CREATOR WALLET (Screenshot 2: 500 Coins)
-            item {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    color = Color(0xFF1E1A33),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF32284D))
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.MonetizationOn,
-                                contentDescription = null,
-                                tint = Color(0xFFFFD700),
-                                modifier = Modifier.size(24.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column {
-                                Text(
-                                    text = "CREATOR WALLET",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF9EA7C4)
-                                )
-                                Text(
-                                    text = "${settings.creatorCoins} Coins",
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                            }
-                        }
-
-                        Button(
-                            onClick = {
-                                viewModel.adMobManager.showRewardedVideoAd { earned ->
-                                    viewModel.showToast("+$earned Render Coins जोड़े गए!")
-                                }
-                            },
-                            modifier = Modifier.height(34.dp),
-                            shape = RoundedCornerShape(17.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF9100))
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "▶ Premium Clip (+100)",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.Black
-                                )
                             }
                         }
                     }
@@ -1571,7 +1481,7 @@ fun ProfileScreen(
                                     color = Color.White
                                 )
                                 Text(
-                                    text = "Claim free bonus coins every 24 hours",
+                                    text = "Rewards service is not connected.",
                                     fontSize = 10.sp,
                                     color = Color(0xFF9EA7C4)
                                 )
@@ -1579,16 +1489,14 @@ fun ProfileScreen(
                         }
 
                         Button(
-                            onClick = {
-                                viewModel.boostFollowers()
-                                viewModel.showToast("🎁 लकी स्पिन जीता: +100 Coins & Free Fire Likes!")
-                            },
+                            onClick = { },
+                            enabled = false,
                             modifier = Modifier.height(32.dp),
                             shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8A2BE2)),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
                         ) {
-                            Text("Spin Now", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                            Text("Unavailable", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
                         }
                     }
                 }
