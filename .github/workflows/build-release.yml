@@ -3,6 +3,9 @@ name: Build Nestroflox Release APK & AAB
 on:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -87,3 +90,10 @@ jobs:
         with:
           name: Nestroflox-PlayStore-AAB
           path: app/build/outputs/bundle/release/*.aab
+
+      - name: Auto Publish Public Release APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ github.run_number }}
+          name: Nestroflox Update v${{ github.run_number }}
+          files: app/build/outputs/apk/release/*.apk
