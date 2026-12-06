@@ -49,13 +49,22 @@ fun ReelsScreen(
     val settings by viewModel.settingsState.collectAsState()
 
     if (reels.isEmpty()) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(ZentroBackground),
-            contentAlignment = Alignment.Center
+        Column(
+            modifier = Modifier.fillMaxSize().background(ZentroBackground).padding(28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
-            CircularProgressIndicator(color = ZentroCyan)
+            Icon(Icons.Default.PlayCircleOutline, contentDescription = null, tint = ZentroCyan, modifier = Modifier.size(64.dp))
+            Spacer(Modifier.height(16.dp))
+            Text("No reels yet", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            Text("Create the first video and share it with the community.", color = ZentroTextSecondary, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Spacer(Modifier.height(18.dp))
+            Button(onClick = { viewModel.navigateTo("camera_video") }, colors = ButtonDefaults.buttonColors(containerColor = ZentroCyan)) {
+                Icon(Icons.Default.Add, contentDescription = null, tint = Color.Black)
+                Spacer(Modifier.width(8.dp))
+                Text("Create a reel", color = Color.Black, fontWeight = FontWeight.Bold)
+            }
         }
         return
     }
@@ -276,7 +285,7 @@ fun ReelsScreen(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = if (settings.voiceReelsScrollEnabled) "Voice: 'reel upar karo' / 'scroll up'" else "Voice Scroll OFF (सेटिंग्स में ऑन करें)",
+                            text = if (settings.voiceReelsScrollEnabled) "Voice: 'reel upar karo' / 'scroll up'" else "Voice Scroll OFF (enable it in Settings)",
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = Color.White
