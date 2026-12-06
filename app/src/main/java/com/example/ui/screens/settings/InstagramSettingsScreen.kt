@@ -48,7 +48,7 @@ fun InstagramSettingsScreen(
     // Searchable Settings Catalog
     val allSettingsList = remember(settings) {
         listOf(
-            SettingsSearchItem("प्राइवेट फाइल (Private Vault)", "चैट से स्वतः सेव फोटो-वीडियो • PIN, Pattern, Face, Fingerprint Lock", "Privacy", Icons.Default.FolderSpecial) {
+            SettingsSearchItem("Private Vault", "Automatically saved chat media • PIN, pattern, face, and fingerprint lock", "Privacy", Icons.Default.FolderSpecial) {
                 showPrivateVaultDialog = true
             },
             SettingsSearchItem("Password and Security", "Google account authentication", "Accounts", Icons.Default.Password) {
@@ -99,8 +99,8 @@ fun InstagramSettingsScreen(
             SettingsSearchItem("App Theme & Color", "Change the app accent color", "Display", Icons.Default.Palette) {
                 showThemeDialog = true
             },
-            SettingsSearchItem("Voice Commands & Recognition", "Voice match • 'ऊपर करो', 'फोन लॉक', 'कॉल लगाओ'", "Voice", Icons.Default.Mic) {
-                viewModel.showToast("Voice Engine: Active • Speak 'ऊपर करो' for next reel")
+            SettingsSearchItem("Voice Commands & Recognition", "Voice controls • scroll, lock, and calling actions", "Voice", Icons.Default.Mic) {
+                viewModel.showToast("Voice controls are active.")
             },
             SettingsSearchItem("Language and Translations", settings.appLanguage, "Language", Icons.Default.Translate) {
                 showLanguageDialog = true
@@ -108,7 +108,7 @@ fun InstagramSettingsScreen(
             SettingsSearchItem("Family Center", "Supervision and parental screen limits", "Family", Icons.Default.FamilyRestroom) {
                 showFamilyCenterDialog = true
             },
-            SettingsSearchItem("Orders and Payments", "Payment provider not configured", "Billing", Icons.Default.CreditCard) {
+            SettingsSearchItem("Orders and Payments", "Payments are currently unavailable", "Billing", Icons.Default.CreditCard) {
                 showPaymentsDialog = true
             },
             SettingsSearchItem("Account Status & Guidelines", "Policy standing • AI Alexa Safety • Strikes", "Safety", Icons.Default.VerifiedUser) {
@@ -331,7 +331,7 @@ fun InstagramSettingsScreen(
 
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Manage your Zentro account. Google Sign-In is the only connected identity provider.",
+                            text = "Manage your Nestroflox account and connected sign-in methods.",
                             fontSize = 12.sp,
                             color = ZentroTextSecondary,
                             lineHeight = 16.sp
@@ -350,7 +350,7 @@ fun InstagramSettingsScreen(
                             icon = Icons.Default.AdsClick,
                             title = "Sponsored Ad Preferences",
                             subtitle = "No ad preference service is connected",
-                            onClick = { viewModel.showToast("Ad preference controls are not configured.") }
+                            onClick = { viewModel.showToast("Ad preferences are unavailable right now.") }
                         )
 
                         SettingItemRow(
@@ -391,7 +391,7 @@ fun InstagramSettingsScreen(
 
             // SECTION 1: HOW YOU USE ZENTRO
             item {
-                SettingsSectionHeader("How you use Zentro")
+                SettingsSectionHeader("How you use Nestroflox")
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
@@ -421,11 +421,11 @@ fun InstagramSettingsScreen(
                         HorizontalDivider(color = ZentroDivider)
                         SettingToggleRow(
                             icon = Icons.Default.Videocam,
-                            title = "Dual Reels (दोहरी रील)",
+                            title = "Dual Reels",
                             checked = settings.dualReelsEnabled,
                             onCheckedChange = { enabled ->
                                 viewModel.updateSettings { it.copy(dualReelsEnabled = enabled) }
-                                viewModel.showToast(if (enabled) "Dual Reels चालू" else "Dual Reels बंद")
+                                viewModel.showToast(if (enabled) "Dual Reels enabled" else "Dual Reels disabled")
                             }
                         )
                         HorizontalDivider(color = ZentroDivider)
@@ -462,8 +462,8 @@ fun InstagramSettingsScreen(
                         // PRIVATE FILE VAULT (User Requirement: satting m pravite file ka option set karo or usme sab photo video save ho)
                         SettingItemRow(
                             icon = Icons.Default.FolderSpecial,
-                            title = "प्राइवेट फाइल (Private Vault)",
-                            subtitle = "चैट से स्वतः सेव फोटो-वीडियो • PIN, Pattern, Face, Fingerprint",
+                            title = "Private Vault",
+                            subtitle = "Automatically saved chat media • PIN, pattern, face, and fingerprint",
                             onClick = { showPrivateVaultDialog = true }
                         )
                         HorizontalDivider(color = ZentroDivider)
@@ -584,26 +584,26 @@ fun InstagramSettingsScreen(
                         HorizontalDivider(color = ZentroDivider)
                         SettingToggleRow(
                             icon = Icons.Default.RecordVoiceOver,
-                            title = "Voice Reels Scroll (आवाज़ से रील स्क्रॉल)",
+                            title = "Voice Reels Scroll",
                             checked = settings.voiceReelsScrollEnabled,
                             onCheckedChange = { enabled ->
                                 viewModel.updateSettings { it.copy(voiceReelsScrollEnabled = enabled) }
                                 viewModel.showToast(
-                                    if (enabled) "वॉइस रील स्क्रॉल ऑन हो गया! अब 'ऊपर करो' / 'real upar karo' या 'नीचे करो' बोलें।"
-                                    else "वॉइस रील स्क्रॉल बंद कर दिया गया।"
+                                    if (enabled) "Voice reel scrolling is enabled."
+                                    else "Voice reel scrolling is disabled."
                                 )
                             }
                         )
                         HorizontalDivider(color = ZentroDivider)
                         SettingToggleRow(
                             icon = Icons.Default.Shield,
-                            title = "Voice Panic Lock (आवाज़ से फोन लॉक)",
+                            title = "Voice Panic Lock",
                             checked = settings.voicePanicLockEnabled,
                             onCheckedChange = { enabled ->
                                 viewModel.updateSettings { it.copy(voicePanicLockEnabled = enabled) }
                                 viewModel.showToast(
-                                    if (enabled) "🚨 वॉइस पैनिक लॉक ऑन! 'फोन लॉक' या 'Phone Lock' बोलते ही फोन लॉक होगा।"
-                                    else "वॉइस पैनिक लॉक बंद कर दिया गया।"
+                                    if (enabled) "Voice Panic Lock is enabled."
+                                    else "Voice Panic Lock is disabled."
                                 )
                             }
                         )
@@ -648,26 +648,26 @@ fun InstagramSettingsScreen(
                                     Button(
                                         onClick = {
                                             viewModel.nextReel()
-                                            viewModel.showToast("🎙️ Voice: 'ऊपर करो' / 'real upar karo' -> Next 4K Reel")
+                                            viewModel.showToast("🎙️ Voice action: Next reel")
                                         },
                                         modifier = Modifier.weight(1f).height(36.dp),
                                         shape = RoundedCornerShape(8.dp),
                                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E1A4A)),
                                         contentPadding = PaddingValues(horizontal = 4.dp)
                                     ) {
-                                        Text("ऊपर करो", fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                                        Text("Scroll up", fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.Bold)
                                     }
                                     Button(
                                         onClick = {
                                             viewModel.previousReel()
-                                            viewModel.showToast("🎙️ Voice: 'नीचे करो' / 'real niche karo' -> Prev 4K Reel")
+                                            viewModel.showToast("🎙️ Voice action: Previous reel")
                                         },
                                         modifier = Modifier.weight(1f).height(36.dp),
                                         shape = RoundedCornerShape(8.dp),
                                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E1A4A)),
                                         contentPadding = PaddingValues(horizontal = 4.dp)
                                     ) {
-                                        Text("नीचे करो", fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                                        Text("Scroll down", fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.Bold)
                                     }
                                     Button(
                                         onClick = {
@@ -678,18 +678,18 @@ fun InstagramSettingsScreen(
                                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF3B30)),
                                         contentPadding = PaddingValues(horizontal = 4.dp)
                                     ) {
-                                        Text("फोन लॉक", fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                                        Text("Lock phone", fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.Bold)
                                     }
                                     Button(
                                         onClick = {
-                                            viewModel.speechManager.processVoiceInput("कॉल लगाओ")
+                                            viewModel.speechManager.processVoiceInput("Place call")
                                         },
                                         modifier = Modifier.weight(1f).height(36.dp),
                                         shape = RoundedCornerShape(8.dp),
                                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00897B)),
                                         contentPadding = PaddingValues(horizontal = 4.dp)
                                     ) {
-                                        Text("कॉल लगाओ", fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                                        Text("Place call", fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -724,7 +724,7 @@ fun InstagramSettingsScreen(
                         SettingItemRow(
                             icon = Icons.Default.CreditCard,
                             title = "Orders and Payments / Ad Payments",
-                            subtitle = "Payment provider is not configured",
+                            subtitle = "Payments are currently unavailable",
                             onClick = { showPaymentsDialog = true }
                         )
                         HorizontalDivider(color = ZentroDivider)
@@ -870,7 +870,7 @@ fun InstagramSettingsScreen(
     if (showLanguageDialog) {
         val languages = listOf(
             "English (US)",
-            "Hindi (हिन्दी)",
+            "English",
             "Urdu (اردو)",
             "Arabic (العربية)",
             "Hinglish (4K Studio)",
