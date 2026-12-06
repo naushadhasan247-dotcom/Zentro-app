@@ -131,13 +131,51 @@ object SupabaseClient {
         return execute(req)
     }
 
+    suspend fun signUpWithEmail(email: String, password: String, fullName: String, redirectTo: String): Result<JSONObject> {
+        if (!isConfigured) return Result.failure(IllegalStateException("Authentication is unavailable"))
+        val body = JSONObject().put("email", email).put("password", password)
+            .put("data", JSONObject().put("full_name", fullName))
+            .put("email_redirect_to", redirectTo)
+        val redirect = java.net.URLEncoder.encode(redirectTo, Charsets.UTF_8.name())
+        val req = authBuilder("signup?redirect_to=$redirect").post(body.toString().toRequestBody(jsonType)).build()
+        return execute(req).mapCatching { JSONObject(it) }
+    }
+
+    suspend fun requestPasswordReset(email: String, redirectTo: String, codeVerifier: String): Result<Unit> {
+        if (!isConfigured) return Result.failure(IllegalStateException("Authentication is unavailable"))
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(codeVerifier.toByteArray(Charsets.US_ASCII))
+        val challenge = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
+        val body = JSONObject().put("email", email).put("code_challenge", challenge).put("code_challenge_method", "s256")
+        val redirect = java.net.URLEncoder.encode(redirectTo, Charsets.UTF_8.name())
+        val req = authBuilder("recover?redirect_to=$redirect").post(body.toString().toRequestBody(jsonType)).build()
+        return execute(req).map { Unit }
+    }
+
+    suspend fun updatePassword(newPassword: String): Result<Unit> {
+        if (!isConfigured || accessToken.isNullOrBlank()) return Result.failure(IllegalStateException("Open the password recovery link first."))
+        val body = JSONObject().put("password", newPassword)
+        val req = Request.Builder().url(AppConfig.supabaseUrl.trimEnd('/') + "/auth/v1/user")
+            .header("apikey", AppConfig.supabaseAnonKey)
+            .header("Authorization", "Bearer ${accessToken}")
+            .header("Content-Type", "application/json")
+            .patch(body.toString().toRequestBody(jsonType)).build()
+        return execute(req).map { Unit }
+    }
+
+    suspend fun insert(table: String, body: JSONObject): Result<String> {
+        if (!isConfigured) return Result.failure(IllegalStateException("Service unavailable"))
+        val req = builder(table).header("Prefer", "return=minimal")
+            .post(body.toString().toRequestBody(jsonType)).build()
+        return execute(req)
+    }
+
     suspend fun signInWithPassword(email: String, password: String): Result<JSONObject> {
         if (!isConfigured) return Result.failure(IllegalStateException("Supabase not configured"))
         val body = JSONObject().put("email", email).put("password", password)
         val req = authBuilder("token?grant_type=password").post(body.toString().toRequestBody(jsonType)).build()
         return execute(req).mapCatching { session ->
             val json = JSONObject(session)
-            setSession(json.optString("access_token").ifBlank { null })
+            setSession(json.optString("access_token").ifBlank { null }, json.optString("refresh_token").ifBlank { null })
             json
         }
     }

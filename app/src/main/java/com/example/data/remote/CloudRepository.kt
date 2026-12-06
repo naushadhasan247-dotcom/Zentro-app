@@ -10,6 +10,25 @@ import org.json.JSONObject
 object CloudRepository {
     data class FollowGraph(val followingIds: Set<String>, val followerIds: Set<String>)
     data class FollowStatus(val isFollowing: Boolean, val followsMe: Boolean, val isMutual: Boolean)
+    data class RemoteStory(val id: String, val userId: String, val mediaUrl: String, val mediaType: String, val createdAt: String)
+    data class RemotePost(val id: String, val userId: String, val caption: String, val mediaUrl: String, val createdAt: String)
+
+    suspend fun fetchPosts(limit: Int = 100): Result<List<RemotePost>> =
+        SupabaseClient.select("posts", "select=id,user_id,caption,media_url,created_at&order=created_at.desc&limit=$limit").map { rows ->
+            (0 until rows.length()).mapNotNull { index -> rows.optJSONObject(index)?.let { row ->
+                RemotePost(row.optString("id"), row.optString("user_id"), row.optString("caption"), row.optString("media_url"), row.optString("created_at"))
+            } }
+        }
+
+    suspend fun publishPost(caption: String, mediaUrl: String): Result<Unit> =
+        SupabaseClient.insert("posts", JSONObject().put("caption", caption).put("media_url", mediaUrl)).map { Unit }
+
+    suspend fun fetchActiveStories(): Result<List<RemoteStory>> =
+        SupabaseClient.select("stories", "select=id,user_id,media_url,media_type,created_at&expires_at=gt.${java.net.URLEncoder.encode(java.time.Instant.now().toString(), "UTF-8")}&order=created_at.desc&limit=100").map { rows ->
+            (0 until rows.length()).mapNotNull { index -> rows.optJSONObject(index)?.let { row ->
+                RemoteStory(row.optString("id"), row.optString("user_id"), row.optString("media_url"), row.optString("media_type"), row.optString("created_at"))
+            } }
+        }
 
     private val settingsAdapter by lazy {
         Moshi.Builder().add(KotlinJsonAdapterFactory()).build().adapter(AccountSettingsState::class.java)
@@ -92,8 +111,9 @@ object CloudRepository {
         SupabaseClient.select("app_config", "id=eq.1&select=*").getOrNull()?.optJSONObject(0)?.let {
             RemoteConfig(
                 latestVersionCode = it.optInt("latest_version_code"),
-                forceUpdate = it.optBoolean("force_update"),
-                apkDownloadUrl = it.optString("apk_download_url"),
+                minRequiredVersion = it.optInt("min_required_version", 1),
+                forceUpdate = it.optBoolean("force_update") || it.optInt("min_required_version", 1) > 1,
+                apkDownloadUrl = it.optString("update_url").ifBlank { it.optString("apk_download_url") },
                 updateMessage = it.optString("update_message"),
                 maintenanceMode = it.optBoolean("maintenance_mode"),
                 maintenanceMessage = it.optString("maintenance_message"),
