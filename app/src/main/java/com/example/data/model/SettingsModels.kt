@@ -1,6 +1,8 @@
 package com.example.data.model
 
 data class AccountSettingsState(
+    val appTheme: String = "classic_dark",
+
     // Account Center
     val twoFactorEnabled: Boolean = false,
     val biometricLoginEnabled: Boolean = false,

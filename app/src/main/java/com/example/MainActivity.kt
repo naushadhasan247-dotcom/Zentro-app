@@ -74,7 +74,8 @@ class MainActivity : ComponentActivity() {
         handleOAuthIntent(intent)
 
         setContent {
-            ZentroTheme {
+            val settings by viewModel.settingsState.collectAsState()
+            ZentroTheme(themeName = settings.appTheme) {
                 // Cloud gates (force update / maintenance / ban) replace the whole app and cannot be dismissed.
                 val cloudGate by viewModel.cloud.gate.collectAsState()
                 if (cloudGate != com.example.ui.viewmodel.AppGate.OPEN) {
@@ -138,6 +139,8 @@ class MainActivity : ComponentActivity() {
                         "auth" -> viewModel.navigateTo("profile")
                         "faceswap" -> viewModel.navigateTo("feed")
                         "camera" -> viewModel.navigateTo("feed")
+                        "camera_video" -> viewModel.navigateTo("feed")
+                        "camera_story" -> viewModel.navigateTo("feed")
                         "live" -> viewModel.navigateTo("feed")
                         "call" -> {
                             viewModel.agoraManager.endCall()
@@ -149,7 +152,7 @@ class MainActivity : ComponentActivity() {
 
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
-                    containerColor = ZentroBackground,
+                    containerColor = MaterialTheme.colorScheme.background,
                     snackbarHost = { SnackbarHost(snackbarHostState) },
                     bottomBar = {
                         // Hide bottom bar in auth, camera, in-call, chat detail, faceswap
@@ -170,15 +173,8 @@ class MainActivity : ComponentActivity() {
                         when (currentScreen) {
                             "feed" -> FeedScreen(
                                 viewModel = viewModel,
-                                onOpenStoryCamera = { viewModel.navigateTo("camera") },
-                                onOpenLive = { viewModel.navigateTo("live") },
-                                onOpenChats = { viewModel.navigateTo("chats") },
-                                onOpenSettings = { viewModel.navigateTo("settings") },
-                                onOpenFaceSwap = { viewModel.navigateTo("faceswap") },
-                                onStartAgoraCall = { peerName ->
-                                    viewModel.agoraManager.startCall(peerName = peerName)
-                                    viewModel.navigateTo("call")
-                                }
+                                onCreateVideo = { viewModel.navigateTo("camera_video") },
+                                onAddStory = { viewModel.navigateTo("camera_story") }
                             )
                             "search" -> ExploreSearchScreen(
                                 viewModel = viewModel,
@@ -196,6 +192,15 @@ class MainActivity : ComponentActivity() {
                                 }
                             )
                             "camera" -> CameraStudioScreen(
+                                viewModel = viewModel,
+                                onBack = { viewModel.navigateTo("feed") }
+                            )
+                            "camera_video" -> CameraStudioScreen(
+                                viewModel = viewModel,
+                                onBack = { viewModel.navigateTo("feed") },
+                                initialMode = com.example.ui.screens.camera.CameraCaptureMode.VIDEO
+                            )
+                            "camera_story" -> CameraStudioScreen(
                                 viewModel = viewModel,
                                 onBack = { viewModel.navigateTo("feed") }
                             )
@@ -304,15 +309,15 @@ fun ZentroBottomNavBar(
     onTabSelect: (String) -> Unit
 ) {
     Surface(
-        color = Color(0xF2080A12), // 4K Cyber/Dark Glassmorphism frosted obsidian
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
         border = androidx.compose.foundation.BorderStroke(
             1.2.dp,
             Brush.horizontalGradient(
                 listOf(
-                    Color(0xFF00E5FF).copy(alpha = 0.45f),
-                    Color(0xFFFF2A85).copy(alpha = 0.70f),
-                    Color(0xFF7C4DFF).copy(alpha = 0.50f),
-                    Color(0xFF00E5FF).copy(alpha = 0.45f)
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.70f),
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.50f),
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
                 )
             )
         ),
@@ -328,62 +333,61 @@ fun ZentroBottomNavBar(
             horizontalArrangement = Arrangement.SpaceAround,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // 1. Home / Feed (Neon Amber & Gold Cyber Portal)
+            // 1. Home / Feed
             NavBarCyberItem(
                 label = "Home",
                 isSelected = currentScreen == "feed",
                 tag = "nav_home",
-                activeColor = Color(0xFFFF9E0B),
-                glowColor = Color(0xFFFFD700),
+                activeColor = MaterialTheme.colorScheme.primary,
+                glowColor = MaterialTheme.colorScheme.secondary,
                 onClick = { onTabSelect("feed") }
             ) { tint, glow ->
                 CyberHomeIcon(isSelected = currentScreen == "feed", tint = tint, glowColor = glow)
             }
 
-            // 2. Search / Explore (Electric Cyan Magnifying Radar)
+            // 2. Search / Explore
             NavBarCyberItem(
                 label = "Search",
                 isSelected = currentScreen == "search",
                 tag = "nav_search",
-                activeColor = Color(0xFF00E5FF),
-                glowColor = Color(0xFF00B0FF),
+                activeColor = MaterialTheme.colorScheme.primary,
+                glowColor = MaterialTheme.colorScheme.secondary,
                 onClick = { onTabSelect("search") }
             ) { tint, glow ->
                 CyberSearchIcon(isSelected = currentScreen == "search", tint = tint, glowColor = glow)
             }
 
-            // 3. Video / Reels (Emerald Laser & Aqua Cinema Prism)
+            // 3. Video / Reels
             NavBarCyberItem(
                 label = "Reels",
                 isSelected = currentScreen == "reels",
                 tag = "nav_reels",
-                activeColor = Color(0xFF00E676),
-                glowColor = Color(0xFF00F0FF),
+                activeColor = MaterialTheme.colorScheme.primary,
+                glowColor = MaterialTheme.colorScheme.secondary,
                 onClick = { onTabSelect("reels") }
             ) { tint, glow ->
                 CyberVideoIcon(isSelected = currentScreen == "reels", tint = tint, glowColor = glow)
             }
 
-            // 4. Chats (Electric Aqua & Holographic Violet Core)
+            // 4. Chats
             NavBarCyberItem(
                 label = "Chats",
                 isSelected = currentScreen == "chats",
                 tag = "nav_chats",
-                badgeCount = 2,
-                activeColor = Color(0xFF7C4DFF),
-                glowColor = Color(0xFFE040FB),
+                activeColor = MaterialTheme.colorScheme.primary,
+                glowColor = MaterialTheme.colorScheme.secondary,
                 onClick = { onTabSelect("chats") }
             ) { tint, glow ->
                 CyberChatIcon(isSelected = currentScreen == "chats", tint = tint, glowColor = glow)
             }
 
-            // 5. Profile / VIP Admin Crest (Hot Pink & Electric Cyan Biometric Shield)
+            // 5. Profile
             NavBarCyberItem(
                 label = "Profile",
                 isSelected = currentScreen == "profile",
                 tag = "nav_profile",
-                activeColor = Color(0xFFFF2A85),
-                glowColor = Color(0xFF00E5FF),
+                activeColor = MaterialTheme.colorScheme.primary,
+                glowColor = MaterialTheme.colorScheme.secondary,
                 onClick = { onTabSelect("profile") }
             ) { tint, glow ->
                 CyberProfileIcon(isSelected = currentScreen == "profile", tint = tint, glowColor = glow)

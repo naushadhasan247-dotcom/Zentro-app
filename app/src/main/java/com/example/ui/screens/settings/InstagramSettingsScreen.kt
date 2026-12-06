@@ -15,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -43,11 +44,12 @@ fun InstagramSettingsScreen(
     var showFamilyCenterDialog by remember { mutableStateOf(false) }
     var showPaymentsDialog by remember { mutableStateOf(false) }
     var showAccountStatusDialog by remember { mutableStateOf(false) }
+    var showThemeDialog by remember { mutableStateOf(false) }
     var showLogoutDialog by remember { mutableStateOf(false) }
     var showPrivateVaultDialog by remember { mutableStateOf(false) }
 
     // Searchable Settings Catalog
-    val allSettingsList = remember {
+    val allSettingsList = remember(settings) {
         listOf(
             SettingsSearchItem("प्राइवेट फाइल (Private Vault)", "चैट से स्वतः सेव फोटो-वीडियो • PIN, Pattern, Face, Fingerprint Lock", "Privacy", Icons.Default.FolderSpecial) {
                 showPrivateVaultDialog = true
@@ -58,7 +60,7 @@ fun InstagramSettingsScreen(
             SettingsSearchItem("Sponsored Ad Preferences", "Personalized 4K Studio Ads", "Accounts", Icons.Default.AdsClick) {
                 viewModel.showToast("Advertising Partner: Studio 4K Network")
             },
-            SettingsSearchItem("Switch Account / Multi-Profile", "Mobile Number, Google Sign-In, Meta", "Accounts", Icons.Default.SyncAlt, onNavigateToAuth),
+            SettingsSearchItem("Switch Account / Multi-Profile", "Google Sign-In", "Accounts", Icons.Default.SyncAlt, onNavigateToAuth),
             SettingsSearchItem("Saved", "${settings.savedCount} 4K items saved", "Media", Icons.Default.BookmarkBorder) {
                 viewModel.showToast("Opening Saved 4K Studio Collections")
             },
@@ -89,8 +91,16 @@ fun InstagramSettingsScreen(
             SettingsSearchItem("Hide Likes and View Counts", "Clean engagement view", "Preferences", Icons.Default.FavoriteBorder) {
                 viewModel.showToast("Likes and View counts hidden")
             },
-            SettingsSearchItem("Dark Mode / Theme", "Pure Obsidian 4K Luxury", "Display", Icons.Default.DarkMode) {
-                viewModel.showToast("Theme: Pure Obsidian 4K Luxury (Always Active)")
+            SettingsSearchItem(
+                "Dark Mode / Theme",
+                ZentroAppColorThemes.firstOrNull { it.id == settings.appTheme }?.name ?: "Classic Dark",
+                "Display",
+                Icons.Default.DarkMode
+            ) {
+                showThemeDialog = true
+            },
+            SettingsSearchItem("App Theme & Color", "Change the app accent color", "Display", Icons.Default.Palette) {
+                showThemeDialog = true
             },
             SettingsSearchItem("Voice Commands & Recognition", "Voice match • 'ऊपर करो', 'फोन लॉक', 'कॉल लगाओ'", "Voice", Icons.Default.Mic) {
                 viewModel.showToast("Voice Engine: Active • Speak 'ऊपर करो' for next reel")
@@ -107,7 +117,7 @@ fun InstagramSettingsScreen(
             SettingsSearchItem("Account Status & Guidelines", "Policy standing • AI Alexa Safety • Strikes", "Safety", Icons.Default.VerifiedUser) {
                 showAccountStatusDialog = true
             },
-            SettingsSearchItem("AI Video Face-Swap Studio", "Render 4K Cinematic Videos with Rewarded Ads", "Face Swap", Icons.Default.MovieFilter, onOpenFaceSwap),
+            SettingsSearchItem("AI Video Face-Swap Studio", "Rendering unavailable until a real provider is configured", "Face Swap", Icons.Default.MovieFilter, onOpenFaceSwap),
             SettingsSearchItem("Log Out", "Sign out of your account", "Account", Icons.AutoMirrored.Filled.Logout) {
                 showLogoutDialog = true
             }
@@ -127,7 +137,7 @@ fun InstagramSettingsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(ZentroBackground)
+            .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
     ) {
         // Top App Bar
@@ -138,14 +148,14 @@ fun InstagramSettingsScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) {
-                Icon(imageVector = Icons.Default.ArrowBack, contentDescription = "Back", tint = ZentroTextPrimary)
+                Icon(imageVector = Icons.Default.ArrowBack, contentDescription = "Back", tint = MaterialTheme.colorScheme.onBackground)
             }
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = "Settings and Activity",
                 fontSize = 19.sp,
                 fontWeight = FontWeight.Bold,
-                color = ZentroTextPrimary
+                color = MaterialTheme.colorScheme.onBackground
             )
         }
 
@@ -169,7 +179,7 @@ fun InstagramSettingsScreen(
                     Icon(
                         imageVector = Icons.Default.Search,
                         contentDescription = "Search",
-                        tint = ZentroCyan,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(19.dp)
                     )
                 },
@@ -194,8 +204,8 @@ fun InstagramSettingsScreen(
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = Color.White,
                     unfocusedTextColor = Color.White,
-                    focusedBorderColor = ZentroCyan,
-                    unfocusedBorderColor = ZentroCardBorder,
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline,
                     focusedContainerColor = ZentroSurfaceVariant,
                     unfocusedContainerColor = ZentroSurfaceVariant
                 )
@@ -228,7 +238,7 @@ fun InstagramSettingsScreen(
                             text = "Results for \"$searchQuery\" (${filteredSettings.size})",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
-                            color = ZentroCyan
+                            color = MaterialTheme.colorScheme.primary
                         )
                         Text(
                             text = "Clear",
@@ -271,7 +281,7 @@ fun InstagramSettingsScreen(
                                 onClick = { searchQuery = "" },
                                 colors = ButtonDefaults.buttonColors(containerColor = ZentroSurfaceVariant)
                             ) {
-                                Text("Clear Search", color = ZentroCyan, fontSize = 12.sp)
+                                Text("Clear Search", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
                             }
                         }
                     }
@@ -311,15 +321,15 @@ fun InstagramSettingsScreen(
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
-                    color = ZentroSurfaceVariant,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, ZentroCardBorder)
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Default.AccountCircle,
                                 contentDescription = null,
-                                tint = ZentroCyan,
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(24.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
@@ -360,6 +370,32 @@ fun InstagramSettingsScreen(
                             title = "Switch Account / Multi-Profile",
                             subtitle = "Google Sign-In",
                             onClick = onNavigateToAuth
+                        )
+                    }
+                }
+            }
+
+            item {
+                SettingsSectionHeader("App Theme & Color")
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text(
+                            text = "Choose an accent palette for the app. Your choice is saved to your signed-in account.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            modifier = Modifier.padding(bottom = 10.dp)
+                        )
+                        AppThemeChoices(
+                            selectedTheme = settings.appTheme,
+                            onSelect = { themeId ->
+                                viewModel.updateSettings { it.copy(appTheme = themeId) }
+                                viewModel.showToast("App theme updated and saved.")
+                            }
                         )
                     }
                 }
@@ -865,7 +901,7 @@ fun InstagramSettingsScreen(
                         fontSize = 13.sp
                     )
                     Text(
-                        text = "You will be redirected immediately to the primary Welcome/Auth screen with Google and Instagram Sign-In.",
+                        text = "You will be redirected to the sign-in screen. Google Sign-In is the connected identity provider.",
                         color = Color(0xFF00E5FF),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
@@ -935,7 +971,7 @@ fun InstagramSettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showLanguageDialog = false }) {
-                    Text("Close", color = ZentroCyan)
+                    Text("Close", color = MaterialTheme.colorScheme.primary)
                 }
             },
             containerColor = Color(0xFF1E1430)
@@ -972,7 +1008,7 @@ fun InstagramSettingsScreen(
                                     viewModel.showToast("Limit set to $mins mins")
                                 },
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (settings.dailyLimitMinutes == mins) ZentroCyan else Color(0xFF281F40)
+                                    containerColor = if (settings.dailyLimitMinutes == mins) MaterialTheme.colorScheme.primary else Color(0xFF281F40)
                                 ),
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                 modifier = Modifier.weight(1f)
@@ -985,7 +1021,7 @@ fun InstagramSettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showFamilyCenterDialog = false }) {
-                    Text("Done", color = ZentroCyan)
+                    Text("Done", color = MaterialTheme.colorScheme.primary)
                 }
             },
             containerColor = Color(0xFF1E1430)
@@ -1093,7 +1129,7 @@ fun InstagramSettingsScreen(
                         }
                     }
                     TextButton(onClick = { showAccountStatusDialog = false }) {
-                        Text("Close", color = ZentroCyan)
+                        Text("Close", color = MaterialTheme.colorScheme.primary)
                     }
                 }
             },
@@ -1105,6 +1141,31 @@ fun InstagramSettingsScreen(
         PrivateVaultDialog(
             viewModel = viewModel,
             onDismiss = { showPrivateVaultDialog = false }
+        )
+    }
+
+    if (showThemeDialog) {
+        AlertDialog(
+            onDismissRequest = { showThemeDialog = false },
+            title = {
+                Text("App Theme & Color", color = Color.White, fontWeight = FontWeight.Bold)
+            },
+            text = {
+                AppThemeChoices(
+                    selectedTheme = settings.appTheme,
+                    onSelect = { themeId ->
+                        viewModel.updateSettings { it.copy(appTheme = themeId) }
+                        viewModel.showToast("App theme updated and saved.")
+                        showThemeDialog = false
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showThemeDialog = false }) {
+                    Text("Done", color = MaterialTheme.colorScheme.primary)
+                }
+            },
+            containerColor = MaterialTheme.colorScheme.surface
         )
     }
 }
@@ -1119,12 +1180,63 @@ data class SettingsSearchItem(
 )
 
 @Composable
+private fun AppThemeChoices(
+    selectedTheme: String,
+    onSelect: (String) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ZentroAppColorThemes.forEach { theme ->
+            val selected = selectedTheme == theme.id
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onSelect(theme.id) },
+                shape = RoundedCornerShape(14.dp),
+                color = if (selected) theme.primary.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant,
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    if (selected) theme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                )
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .background(Brush.linearGradient(listOf(theme.primary, theme.secondary)))
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        text = theme.name,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 13.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (selected) {
+                        Icon(
+                            imageVector = Icons.Default.CheckCircle,
+                            contentDescription = "Selected",
+                            tint = theme.primary,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun SettingsSectionHeader(title: String) {
     Text(
         text = title,
         fontSize = 13.sp,
         fontWeight = FontWeight.Bold,
-        color = ZentroCyan,
+        color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(start = 4.dp, top = 6.dp)
     )
 }
@@ -1143,7 +1255,7 @@ private fun SettingItemRow(
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = ZentroCyan, modifier = Modifier.size(22.dp))
+        Icon(imageVector = icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(text = title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = ZentroTextPrimary)
@@ -1168,7 +1280,7 @@ private fun SettingToggleRow(
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = ZentroCyan, modifier = Modifier.size(22.dp))
+        Icon(imageVector = icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
         Spacer(modifier = Modifier.width(12.dp))
         Text(
             text = title,
@@ -1181,8 +1293,8 @@ private fun SettingToggleRow(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = ZentroCyan,
-                checkedTrackColor = ZentroCyan.copy(alpha = 0.3f),
+                checkedThumbColor = MaterialTheme.colorScheme.primary,
+                checkedTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f),
                 uncheckedThumbColor = ZentroTextSecondary,
                 uncheckedTrackColor = ZentroSurfaceVariant
             )

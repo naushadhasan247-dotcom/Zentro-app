@@ -7,6 +7,8 @@
 4. Build (Android Studio, or GitHub Actions -> Build APK -> Run workflow). Manual runs also publish a GitHub Release:
    `https://github.com/<user>/<repo>/releases/latest/download/zentro-latest.apk`  <- use as `apk_download_url`.
 5. Sign in with Google. Admin access is determined by the verified Supabase JWT email and checked again by the server. The allowlist in both SQL files is `naushadalam5507@gmail.com` and `noushadalam5507@gmail.com`; no client/admin token is used.
+6. App Theme & Color selections (Royal Gold, Neon Purple, Cyber Blue, Emerald Green, Sunset Pink, Classic Dark) are stored with the signed-in user's `user_settings` JSON and applied through the app Material theme.
+7. Home Create opens the existing camera in video mode for reels, the photo picker for a post preview, or the camera for a story capture. A public feed/story publishing backend, editing pipeline, and licensed music catalog are not configured; the app must not claim those actions have published content.
 
 ## AI Edge Function
 Gemini requests are sent only to the authenticated `gemini-chat` Supabase Edge Function; the Android app no longer contains a Gemini API key or generates a fallback result. Deploy it with Supabase CLI and set `GEMINI_API_KEY` as an Edge Function secret. If the function/provider is unavailable, the app reports the failure and shows no generated reply.
