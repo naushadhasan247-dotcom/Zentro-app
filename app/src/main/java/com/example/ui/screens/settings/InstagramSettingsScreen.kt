@@ -937,7 +937,15 @@ fun InstagramSettingsScreen(
     }
 
     if (showLanguageDialog) {
-        val languages = listOf("English (US)", "Hindi (हिन्दी)", "Hinglish (4K Studio)", "Spanish (Español)", "French (Français)")
+        val languages = listOf(
+            "English (US)",
+            "Hindi (हिन्दी)",
+            "Urdu (اردو)",
+            "Arabic (العربية)",
+            "Hinglish (4K Studio)",
+            "Spanish (Español)",
+            "French (Français)"
+        )
         AlertDialog(
             onDismissRequest = { showLanguageDialog = false },
             title = { Text("Language & Translations", color = Color.White, fontWeight = FontWeight.Bold) },

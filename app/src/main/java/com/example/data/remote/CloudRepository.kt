@@ -8,9 +8,61 @@ import org.json.JSONObject
 
 /** All Supabase calls used by the app. Admin RPC authorization is enforced from the signed-in JWT in SQL. */
 object CloudRepository {
+    data class FollowGraph(val followingIds: Set<String>, val followerIds: Set<String>)
+    data class FollowStatus(val isFollowing: Boolean, val followsMe: Boolean, val isMutual: Boolean)
+
     private val settingsAdapter by lazy {
         Moshi.Builder().add(KotlinJsonAdapterFactory()).build().adapter(AccountSettingsState::class.java)
     }
+
+    suspend fun translateMessages(
+        messages: List<Pair<String, String>>,
+        targetLanguage: String,
+        force: Boolean = false
+    ): Result<Map<String, String>> {
+        if (messages.isEmpty()) return Result.success(emptyMap())
+        val payload = JSONObject()
+            .put("target_language", targetLanguage)
+            .put("force", force)
+            .put("messages", org.json.JSONArray().apply {
+                messages.forEach { (id, text) ->
+                    put(JSONObject().put("message_id", id).put("text", text))
+                }
+            })
+        return SupabaseClient.invokeFunction("translate-messages", payload).mapCatching { response ->
+            val translations = JSONObject(response).getJSONArray("translations")
+            buildMap {
+                for (index in 0 until translations.length()) {
+                    val item = translations.getJSONObject(index)
+                    put(item.getString("message_id"), item.getString("translated_text"))
+                }
+            }
+        }
+    }
+
+    suspend fun fetchMyFollowGraph(): Result<FollowGraph> =
+        SupabaseClient.rpcObject("get_my_follow_graph").mapCatching { result ->
+            fun readIds(key: String) = result.getJSONArray(key).let { array ->
+                (0 until array.length()).map { array.getString(it) }.toSet()
+            }
+            FollowGraph(readIds("following"), readIds("followers"))
+        }
+
+    suspend fun setMyFollow(targetId: String, shouldFollow: Boolean): Result<FollowStatus> =
+        SupabaseClient.rpcObject(
+            "set_my_follow",
+            JSONObject().put("p_target_id", targetId).put("p_following", shouldFollow)
+        ).map { result ->
+            FollowStatus(
+                isFollowing = result.optBoolean("is_following"),
+                followsMe = result.optBoolean("follows_me"),
+                isMutual = result.optBoolean("is_mutual")
+            )
+        }
+
+    suspend fun verifyMutualFollow(targetId: String): Result<Boolean> =
+        SupabaseClient.rpc("are_mutual_followers", JSONObject().put("p_target_id", targetId))
+            .mapCatching { it.trim().toBooleanStrict() }
 
 
     suspend fun syncProfile(

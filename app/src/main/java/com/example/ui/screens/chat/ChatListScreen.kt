@@ -1,7 +1,6 @@
 package com.example.ui.screens.chat
 
 import androidx.compose.animation.*
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -9,7 +8,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,16 +23,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.ChatSession
-import com.example.data.model.User
 import com.example.ui.components.GoldVip3DBadge
 import com.example.ui.components.VipVerifiedBadge
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.ZentroViewModel
+import coil.compose.AsyncImage
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -46,6 +43,9 @@ fun ChatListScreen(
     val chatSessions by viewModel.chatSessions.collectAsState()
     val isCamouflageActive by viewModel.isCamouflageActive.collectAsState()
     val currentUser by viewModel.currentUser.collectAsState()
+    val followingIds by viewModel.followingIds.collectAsState()
+    val followerIds by viewModel.followerIds.collectAsState()
+    val allUsers by viewModel.allUsers.collectAsState()
     val isUserAdmin = viewModel.isUserAdmin()
 
     if (isCamouflageActive) {
@@ -63,7 +63,7 @@ fun ChatListScreen(
     // Pending "are you sure" step for clear / delete: Pair(kind, session)
     var pendingConfirm by remember { mutableStateOf<Pair<String, ChatSession>?>(null) }
 
-    val filteredChats = remember(chatSessions, searchQuery, selectedFilter) {
+    val filteredChats = remember(chatSessions, searchQuery, selectedFilter, followingIds, followerIds, allUsers) {
         val q = searchQuery.trim().lowercase()
         chatSessions.filter { session ->
             (if (selectedFilter == "Blocked") session.isBlocked else !session.isBlocked) &&
@@ -73,17 +73,12 @@ fun ChatListScreen(
                 session.lastMessage.lowercase().contains(q)
             } else {
                 when (selectedFilter) {
-                    "Recruited" -> session.isMutualFollow
+                    "Recruited" -> viewModel.isMutualFollow(session)
                     "Unread" -> session.unreadCount > 0
                     else -> true
                 }
             })
         }.sortedByDescending { it.isPinned } // pinned chats stay on top (stable sort keeps newest-first)
-    }
-
-    // Active online contacts
-    val onlineContacts = remember(chatSessions) {
-        chatSessions.take(8)
     }
 
     Scaffold(
@@ -227,67 +222,6 @@ fun ChatListScreen(
             }
 
             // ==============================================================
-            // 2. ACTIVE / ONLINE CONTACTS ROW
-            // ==============================================================
-            item {
-                LazyRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 10.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    items(onlineContacts, key = { it.id }) { contact ->
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier
-                                .clickable {
-                                    viewModel.selectChatSession(contact)
-                                    viewModel.navigateTo("chat_detail")
-                                }
-                        ) {
-                            Box(
-                                modifier = Modifier.size(54.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Image(
-                                    painter = painterResource(id = com.example.R.drawable.zentro_vip_hero),
-                                    contentDescription = contact.participantName,
-                                    modifier = Modifier
-                                        .size(50.dp)
-                                        .clip(CircleShape)
-                                        .border(0.8.dp, Color(0xFF222632), CircleShape),
-                                    contentScale = ContentScale.Crop
-                                )
-
-                                // Green online indicator dot
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomEnd)
-                                        .padding(end = 2.dp, bottom = 2.dp)
-                                        .size(12.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(0xFF00E676))
-                                        .border(2.dp, Color.Black, CircleShape)
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = contact.participantName.substringBefore(" "),
-                                fontSize = 11.sp,
-                                color = Color(0xFFE2E8F0),
-                                maxLines = 1,
-                                modifier = Modifier.widthIn(max = 56.dp)
-                            )
-                        }
-                    }
-                }
-
-                HorizontalDivider(color = Color(0xFF12141C), thickness = 0.8.dp)
-            }
-
-            // ==============================================================
             // 3. MINIMAL FILTER TABS (All | Recruited | Unread)
             // ==============================================================
             item {
@@ -386,7 +320,14 @@ fun ChatListScreen(
             }
 
             items(filteredChats, key = { it.id }) { session ->
-                val isMutual = session.isMutualFollow
+                val isMutual = viewModel.isMutualFollow(session)
+                val sessionUser = allUsers.firstOrNull {
+                    it.username.equals(session.participantHandle.removePrefix("@"), ignoreCase = true) ||
+                        it.fullName.equals(session.participantName, ignoreCase = true)
+                }
+                val isFollowing = sessionUser?.let { it.id in followingIds } == true
+                val avatarUrl = sessionUser?.avatarUrl?.takeIf { it.startsWith("http") }
+                    ?: session.participantAvatar.takeIf { it.startsWith("http") }
 
                 Row(
                     modifier = Modifier
@@ -415,25 +356,28 @@ fun ChatListScreen(
                             modifier = Modifier.size(52.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Image(
-                                painter = painterResource(id = com.example.R.drawable.zentro_vip_hero),
-                                contentDescription = session.participantName,
+                            Box(
                                 modifier = Modifier
                                     .size(48.dp)
                                     .clip(CircleShape)
+                                    .background(Color(0xFF21183B))
                                     .border(0.8.dp, Color(0xFF222634), CircleShape),
-                                contentScale = ContentScale.Crop
-                            )
-
-                            if (session.isMutualFollow) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomEnd)
-                                        .size(12.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(0xFF00E676))
-                                        .border(2.dp, Color.Black, CircleShape)
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = session.participantName.firstOrNull()?.uppercase() ?: "?",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 17.sp
                                 )
+                                if (avatarUrl != null) {
+                                    AsyncImage(
+                                        model = avatarUrl,
+                                        contentDescription = session.participantName,
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.Crop
+                                    )
+                                }
                             }
                         }
 
@@ -460,12 +404,11 @@ fun ChatListScreen(
                                     Text("🔕", fontSize = 11.sp)
                                 }
 
-                                if (session.participantHandle == "noushadalam5507" || session.participantName.contains("Naushad")) {
-                                    Spacer(modifier = Modifier.width(4.dp))
+                                if (sessionUser?.isVipAdmin == true) {
                                     Text("👑", fontSize = 12.sp)
                                     Spacer(modifier = Modifier.width(2.dp))
                                     GoldVip3DBadge(size = 13.dp)
-                                } else {
+                                } else if (sessionUser?.isVerified == true || session.isVerified) {
                                     Spacer(modifier = Modifier.width(4.dp))
                                     VipVerifiedBadge()
                                 }
@@ -505,7 +448,7 @@ fun ChatListScreen(
                                 .testTag("chat_recruit_button_${session.id}")
                         ) {
                             Text(
-                                text = if (isMutual) "Friends ✓" else if (session.isFollowing) "Requested" else "Follow",
+                                text = if (isMutual) "Friends ✓" else if (isFollowing) "Following" else "Follow",
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (isMutual) Color(0xFF00E676) else Color(0xFFFF2A85),

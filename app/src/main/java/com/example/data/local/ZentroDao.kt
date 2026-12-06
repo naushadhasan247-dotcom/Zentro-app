@@ -114,6 +114,15 @@ interface ZentroDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertFollow(follow: Follow)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertFollows(follows: List<Follow>)
+
+    @Query("DELETE FROM follows WHERE followerId = :userId")
+    suspend fun deleteFollowingEdges(userId: String)
+
+    @Query("DELETE FROM follows WHERE followeeId = :userId")
+    suspend fun deleteFollowerEdges(userId: String)
+
     @Query("DELETE FROM follows WHERE followerId = :followerId AND followeeId = :followeeId")
     suspend fun deleteFollow(followerId: String, followeeId: String)
 

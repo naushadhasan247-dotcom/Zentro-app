@@ -87,7 +87,12 @@ object SupabaseClient {
                 val body = resp.body?.string().orEmpty()
                 if (resp.isSuccessful) Result.success(body)
                 else {
-                    val msg = try { JSONObject(body).optString("message", body) } catch (_: Exception) { body }
+                    val msg = try {
+                        JSONObject(body).optString("message")
+                            .ifBlank { JSONObject(body).optString("error", body) }
+                    } catch (_: Exception) {
+                        body
+                    }
                     Result.failure(Exception(msg.ifBlank { "HTTP ${resp.code}" }))
                 }
             }
@@ -112,6 +117,19 @@ object SupabaseClient {
 
     suspend fun rpcArray(fn: String, args: JSONObject = JSONObject()): Result<JSONArray> =
         rpc(fn, args).mapCatching { JSONArray(it) }
+
+    suspend fun invokeFunction(name: String, body: JSONObject): Result<String> {
+        if (!isConfigured) return Result.failure(IllegalStateException("Supabase not configured"))
+        val token = accessToken ?: return Result.failure(IllegalStateException("Sign in to use this service"))
+        val req = Request.Builder()
+            .url(AppConfig.supabaseUrl.trimEnd('/') + "/functions/v1/$name")
+            .header("apikey", AppConfig.supabaseAnonKey)
+            .header("Authorization", "Bearer $token")
+            .header("Content-Type", "application/json")
+            .post(body.toString().toRequestBody(jsonType))
+            .build()
+        return execute(req)
+    }
 
     suspend fun signInWithPassword(email: String, password: String): Result<JSONObject> {
         if (!isConfigured) return Result.failure(IllegalStateException("Supabase not configured"))

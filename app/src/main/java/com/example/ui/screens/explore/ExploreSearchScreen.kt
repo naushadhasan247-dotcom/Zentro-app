@@ -1,10 +1,11 @@
 package com.example.ui.screens.explore
 
 import androidx.compose.animation.*
-import androidx.compose.foundation.Image
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -21,19 +22,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.R
 import com.example.data.model.ChatSession
 import com.example.data.model.User
 import com.example.ui.components.GoldVip3DBadge
 import com.example.ui.components.VipVerifiedBadge
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.ZentroViewModel
+import coil.compose.AsyncImage
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -44,6 +45,13 @@ fun ExploreSearchScreen(
     onStartChatWithUser: (User) -> Unit = {}
 ) {
     var searchQuery by remember { mutableStateOf("") }
+    val searchRipple = remember { Animatable(1f) }
+    LaunchedEffect(searchQuery) {
+        if (searchQuery.isNotEmpty()) {
+            searchRipple.snapTo(0f)
+            searchRipple.animateTo(1f, animationSpec = tween(220, easing = FastOutSlowInEasing))
+        }
+    }
     val allUsers by viewModel.allUsers.collectAsState()
     val chatSessions by viewModel.chatSessions.collectAsState()
     val currentUser by viewModel.currentUser.collectAsState()
@@ -177,6 +185,16 @@ fun ExploreSearchScreen(
                             unfocusedContainerColor = Color(0xFF0D0F17)
                         )
                     )
+                    Canvas(modifier = Modifier.matchParentSize()) {
+                        val progress = searchRipple.value
+                        if (searchQuery.isNotEmpty() && progress < 1f) {
+                            drawRoundRect(
+                                color = Color(0xFFB36BFF).copy(alpha = (1f - progress) * 0.55f),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(16.dp.toPx()),
+                                style = Stroke(width = 1.5.dp.toPx())
+                            )
+                        }
+                    }
                 }
             }
 
@@ -296,14 +314,14 @@ fun ExploreSearchScreen(
                                     id = "chat_${user.username}_${System.currentTimeMillis() % 10000}",
                                     participantName = user.fullName,
                                     participantHandle = "@${user.username}",
-                                    participantAvatar = if (user.avatarUrl.isNotEmpty()) user.avatarUrl else "zentro_vip_hero",
-                                    lastMessage = "Direct chat initialized",
+                                    participantAvatar = user.avatarUrl,
+                                    lastMessage = "",
                                     timestamp = System.currentTimeMillis(),
                                     isVerified = user.isVerified,
                                     isAntiIntruderLocked = false,
                                     customPin = "1234",
                                     wallpaperKey = "neon_studio",
-                                    statusTime = "Active now",
+                                    statusTime = "",
                                     isFollowing = false,
                                     isFollowedBack = false
                                 )
@@ -345,25 +363,33 @@ private fun UserSearchCard(
             modifier = Modifier.size(54.dp),
             contentAlignment = Alignment.Center
         ) {
-            val avatarDrawable = when (user.avatarUrl) {
-                "zentro_chat_bg" -> R.drawable.zentro_chat_bg
-                "ic_zentro_logo" -> R.drawable.ic_zentro_logo
-                else -> R.drawable.zentro_vip_hero
-            }
-            Image(
-                painter = painterResource(id = avatarDrawable),
-                contentDescription = user.fullName,
+            Box(
                 modifier = Modifier
                     .size(50.dp)
                     .clip(CircleShape)
+                    .background(Color(0xFF21183B))
                     .border(
                         width = if (user.isVipAdmin) 1.5.dp else 0.8.dp,
                         brush = if (user.isVipAdmin) Brush.linearGradient(listOf(Color(0xFFFFD700), Color(0xFFFF2A85)))
                         else Brush.linearGradient(listOf(Color(0xFF262A38), Color(0xFF1E222A))),
                         shape = CircleShape
                     ),
-                contentScale = ContentScale.Crop
-            )
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = user.fullName.firstOrNull()?.uppercase() ?: "?",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
+                )
+                if (user.avatarUrl.startsWith("http")) {
+                    AsyncImage(
+                        model = user.avatarUrl,
+                        contentDescription = user.fullName,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
+                    )
+                }
+            }
 
             if (user.isVipAdmin) {
                 Box(

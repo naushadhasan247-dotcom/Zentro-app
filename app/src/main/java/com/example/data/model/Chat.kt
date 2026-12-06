@@ -12,8 +12,8 @@ data class ChatSession(
     val lastMessage: String,
     val timestamp: Long = System.currentTimeMillis(),
     val isVerified: Boolean = false,
-    val isFollowing: Boolean = true, // Following query index for fast search
-    val isFollowedBack: Boolean = true, // Mutual follow requirement (Follow Back Mandatory)
+    val isFollowing: Boolean = false,
+    val isFollowedBack: Boolean = false,
     val isAntiIntruderLocked: Boolean = true, // Chat lock protection
     val customPin: String = "1234",
     val wallpaperKey: String = "neon_studio", // e.g. "neon_studio", "obsidian_matrix", "cyber_gradient", "custom"
@@ -25,7 +25,7 @@ data class ChatSession(
     val isBlocked: Boolean = false,
     val isPinned: Boolean = false,
     val category: String = "Primary", // "Primary", "General", "Requests"
-    val statusTime: String = "Active now",
+    val statusTime: String = "",
     val noteBubble: String? = null
 ) {
     val isMutualFollow: Boolean get() = isFollowing && isFollowedBack
@@ -42,5 +42,5 @@ data class ChatMessage(
     val isFromMe: Boolean = false,
     val mediaUrl: String? = null,
     val isVoiceNote: Boolean = false,
-    val is4kEncrypted: Boolean = true
+    val is4kEncrypted: Boolean = false
 )

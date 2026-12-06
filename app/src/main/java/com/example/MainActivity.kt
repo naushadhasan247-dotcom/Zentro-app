@@ -35,8 +35,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.screens.auth.AuthScreen
@@ -52,6 +54,7 @@ import com.example.ui.screens.profile.ProfileScreen
 import com.example.ui.screens.settings.InstagramSettingsScreen
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.ZentroViewModel
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
@@ -150,6 +153,11 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                val isRtlLanguage = settings.appLanguage.startsWith("Urdu", ignoreCase = true) ||
+                    settings.appLanguage.startsWith("Arabic", ignoreCase = true)
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides if (isRtlLanguage) LayoutDirection.Rtl else LayoutDirection.Ltr
+                ) {
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
                     containerColor = MaterialTheme.colorScheme.background,
@@ -187,8 +195,10 @@ class MainActivity : ComponentActivity() {
                             "reels" -> com.example.ui.screens.reels.ReelsScreen(
                                 viewModel = viewModel,
                                 onStartAgoraCall = { peerName ->
-                                    viewModel.agoraManager.startCall(peerName = peerName)
-                                    viewModel.navigateTo("call")
+                                    viewModel.verifyMutualFollowForCall(peerName, isVideo = false) {
+                                        viewModel.agoraManager.startCall(peerName = peerName)
+                                        viewModel.navigateTo("call")
+                                    }
                                 }
                             )
                             "camera" -> CameraStudioScreen(
@@ -206,7 +216,13 @@ class MainActivity : ComponentActivity() {
                             )
                             "chats" -> ChatListScreen(
                                 viewModel = viewModel,
-                                onBack = { viewModel.navigateTo("feed") }
+                                onBack = { viewModel.navigateTo("feed") },
+                                onStartCall = { peerName, isVideo ->
+                                    viewModel.verifyMutualFollowForCall(peerName, isVideo) {
+                                        viewModel.agoraManager.startCall(peerName = peerName, isVideo = isVideo)
+                                        viewModel.navigateTo("call")
+                                    }
+                                }
                             )
                             "chat_detail" -> {
                                 activeSession?.let { session ->
@@ -215,12 +231,18 @@ class MainActivity : ComponentActivity() {
                                         session = session,
                                         onBack = { viewModel.navigateTo("chats") },
                                         onStartCall = { peerName, isVideo ->
-                                            viewModel.agoraManager.startCall(
+                                            viewModel.verifyMutualFollowForCall(
                                                 peerName = peerName,
                                                 isVideo = isVideo,
                                                 peerHandle = session.participantHandle
-                                            )
-                                            viewModel.navigateTo("call")
+                                            ) {
+                                                viewModel.agoraManager.startCall(
+                                                    peerName = peerName,
+                                                    isVideo = isVideo,
+                                                    peerHandle = session.participantHandle
+                                                )
+                                                viewModel.navigateTo("call")
+                                            }
                                         }
                                     )
                                 } ?: run {
@@ -228,8 +250,10 @@ class MainActivity : ComponentActivity() {
                                         viewModel = viewModel,
                                         onBack = { viewModel.navigateTo("feed") },
                                         onStartCall = { peerName, isVideo ->
-                                            viewModel.agoraManager.startCall(peerName = peerName, isVideo = isVideo)
-                                            viewModel.navigateTo("call")
+                                            viewModel.verifyMutualFollowForCall(peerName, isVideo) {
+                                                viewModel.agoraManager.startCall(peerName = peerName, isVideo = isVideo)
+                                                viewModel.navigateTo("call")
+                                            }
                                         }
                                     )
                                 }
@@ -238,8 +262,10 @@ class MainActivity : ComponentActivity() {
                                 viewModel = viewModel,
                                 onNavigateToSettings = { viewModel.navigateTo("settings") },
                                 onStartAgoraCall = {
-                                    viewModel.agoraManager.startCall(peerName = "MD Naushad Alam")
-                                    viewModel.navigateTo("call")
+                                    viewModel.verifyMutualFollowForCall("MD Naushad Alam", isVideo = false) {
+                                        viewModel.agoraManager.startCall(peerName = "MD Naushad Alam")
+                                        viewModel.navigateTo("call")
+                                    }
                                 },
                                 onOpenStoryCamera = { viewModel.navigateTo("camera") }
                             )
@@ -288,6 +314,7 @@ class MainActivity : ComponentActivity() {
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text("4K Call Active", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.Black)
                                 }
+                            }
                             }
                         }
                     }
@@ -407,6 +434,8 @@ private fun NavBarCyberItem(
     onClick: () -> Unit,
     iconContent: @Composable (tint: Color, glowColor: Color) -> Unit
 ) {
+    val scope = rememberCoroutineScope()
+    val clickRipple = remember { Animatable(1f) }
     val scale by animateFloatAsState(
         targetValue = if (isSelected) 1.18f else 1.0f,
         animationSpec = spring(
@@ -432,7 +461,13 @@ private fun NavBarCyberItem(
     Column(
         modifier = Modifier
             .defaultMinSize(minWidth = 54.dp, minHeight = 48.dp)
-            .clickable { onClick() }
+            .clickable {
+                scope.launch {
+                    clickRipple.snapTo(0f)
+                    clickRipple.animateTo(1f, animationSpec = tween(560, easing = FastOutSlowInEasing))
+                }
+                onClick()
+            }
             .testTag(tag),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
@@ -445,25 +480,44 @@ private fun NavBarCyberItem(
             }
         ) {
             Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(
-                        if (isSelected) activeColor.copy(alpha = 0.12f) else Color.Transparent
-                    )
-                    .border(
-                        width = if (isSelected) 1.2.dp else 0.dp,
-                        brush = Brush.radialGradient(
-                            listOf(activeColor.copy(alpha = 0.8f), activeColor.copy(alpha = 0.1f))
-                        ),
-                        shape = RoundedCornerShape(10.dp)
-                    ),
+                modifier = Modifier.size(46.dp),
                 contentAlignment = Alignment.Center
             ) {
-                iconContent(
-                    if (isSelected) activeColor else Color(0xFF8895AD),
-                    glowColor
-                )
+                Canvas(modifier = Modifier.matchParentSize()) {
+                    val progress = clickRipple.value
+                    if (progress < 1f) {
+                        drawCircle(
+                            color = activeColor.copy(alpha = (1f - progress) * 0.26f),
+                            radius = size.minDimension * (0.12f + progress * 0.45f)
+                        )
+                        drawCircle(
+                            color = glowColor.copy(alpha = (1f - progress) * 0.14f),
+                            radius = size.minDimension * (0.20f + progress * 0.48f),
+                            style = Stroke(width = 1.5.dp.toPx())
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            if (isSelected) activeColor.copy(alpha = 0.12f) else Color.Transparent
+                        )
+                        .border(
+                            width = if (isSelected) 1.2.dp else 0.dp,
+                            brush = Brush.radialGradient(
+                                listOf(activeColor.copy(alpha = 0.8f), activeColor.copy(alpha = 0.1f))
+                            ),
+                            shape = RoundedCornerShape(10.dp)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    iconContent(
+                        if (isSelected) activeColor else Color(0xFF8895AD),
+                        glowColor
+                    )
+                }
             }
 
             badgeCount?.let { count ->

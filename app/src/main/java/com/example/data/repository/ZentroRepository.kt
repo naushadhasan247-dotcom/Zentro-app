@@ -239,20 +239,31 @@ class ZentroRepository(private val dao: ZentroDao) {
     fun followersOf(userId: String): Flow<List<User>> = dao.getFollowers(userId)
     fun followingOf(userId: String): Flow<List<User>> = dao.getFollowing(userId)
 
-    /** Follow if not following, unfollow if already following. Keeps both users' counters in sync. */
-    suspend fun toggleFollowEdge(meId: String, targetId: String): FollowResult {
+    suspend fun replaceFollowGraph(userId: String, followingIds: Set<String>, followerIds: Set<String>) {
+        dao.deleteFollowingEdges(userId)
+        dao.deleteFollowerEdges(userId)
+        val edges = (followingIds.map { Follow(followerId = userId, followeeId = it) } +
+            followerIds.map { Follow(followerId = it, followeeId = userId) })
+            .filter { it.followerId != it.followeeId }
+            .distinctBy { it.followerId to it.followeeId }
+        if (edges.isNotEmpty()) dao.insertFollows(edges)
+    }
+
+    suspend fun setFollowEdge(meId: String, targetId: String, shouldFollow: Boolean): FollowResult {
         if (meId == targetId) return FollowResult(false, null, null)
-        val nowFollowing = if (dao.followExists(meId, targetId) > 0) {
-            dao.deleteFollow(meId, targetId)
-            false
-        } else {
-            dao.insertFollow(Follow(followerId = meId, followeeId = targetId))
-            true
+        val currentlyFollowing = dao.followExists(meId, targetId) > 0
+        if (currentlyFollowing == shouldFollow) {
+            return FollowResult(currentlyFollowing, dao.getUserById(meId), dao.getUserById(targetId))
         }
-        val delta = if (nowFollowing) 1L else -1L
-        val me = dao.getUserById(meId)?.let { if (it.isVipAdmin) it else bumpCounts(it, followingDelta = delta) }
-        val target = dao.getUserById(targetId)?.let { if (it.isVipAdmin) it else bumpCounts(it, followersDelta = delta) }
-        return FollowResult(nowFollowing, me, target)
+        if (shouldFollow) {
+            dao.insertFollow(Follow(followerId = meId, followeeId = targetId))
+        } else {
+            dao.deleteFollow(meId, targetId)
+        }
+        val delta = if (shouldFollow) 1L else -1L
+        val me = dao.getUserById(meId)?.let { bumpCounts(it, followingDelta = delta) }
+        val target = dao.getUserById(targetId)?.let { bumpCounts(it, followersDelta = delta) }
+        return FollowResult(shouldFollow, me, target)
     }
 
     private suspend fun bumpCounts(u: User, followersDelta: Long = 0L, followingDelta: Long = 0L): User {
@@ -457,23 +468,6 @@ class ZentroRepository(private val dao: ZentroDao) {
         dao.insertChatMessage(msg)
         dao.getChatSessionById(sessionId)?.let { session ->
             dao.updateChatSession(session.copy(lastMessage = content, timestamp = System.currentTimeMillis()))
-        }
-    }
-
-    suspend fun sendVoiceMessage(sessionId: String, durationText: String = "0:12") {
-        val msg = ChatMessage(
-            id = "msg_${System.currentTimeMillis()}_${(100..999).random()}",
-            sessionId = sessionId,
-            senderId = "me",
-            senderName = "You",
-            content = "🎙️ Voice Message ($durationText)",
-            timestamp = System.currentTimeMillis(),
-            isFromMe = true,
-            isVoiceNote = true
-        )
-        dao.insertChatMessage(msg)
-        dao.getChatSessionById(sessionId)?.let { session ->
-            dao.updateChatSession(session.copy(lastMessage = "🎙️ Voice Message", timestamp = System.currentTimeMillis()))
         }
     }
 

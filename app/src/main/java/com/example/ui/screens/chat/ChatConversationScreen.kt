@@ -26,6 +26,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.net.Uri
@@ -56,6 +57,29 @@ fun ChatConversationScreen(
     val isGeminiTyping by viewModel.isGeminiTyping.collectAsState()
     val messagesFlow = remember(session.id) { viewModel.getActiveSessionMessages(session.id) }
     val messages by messagesFlow.collectAsState(initial = emptyList())
+    val settings by viewModel.settingsState.collectAsState()
+    val translations by viewModel.messageTranslations.collectAsState()
+    val translatingMessageIds by viewModel.translatingMessageIds.collectAsState()
+    val translationError by viewModel.translationError.collectAsState()
+    val followingIds by viewModel.followingIds.collectAsState()
+    val followerIds by viewModel.followerIds.collectAsState()
+    val allUsers by viewModel.allUsers.collectAsState()
+    val participantHandle = session.participantHandle.trim().removePrefix("@")
+    val participant = allUsers.firstOrNull {
+        it.username.equals(participantHandle, ignoreCase = true) ||
+            it.fullName.equals(session.participantName, ignoreCase = true)
+    }
+    val isFollowing = participant?.let { it.id in followingIds } == true
+    val mutualFollow = participant != null &&
+        participant.id in followingIds && participant.id in followerIds
+    val translationLanguage = settings.translationLanguageCode
+
+    LaunchedEffect(session.id, viewModel.currentUser.value.id) {
+        viewModel.refreshMyFollowGraph()
+    }
+    LaunchedEffect(messages, translationLanguage) {
+        viewModel.translateMessages(messages.takeLast(25), translationLanguage)
+    }
 
     var typedText by remember { mutableStateOf("") }
     var showWallpaperDialog by remember { mutableStateOf(false) }
@@ -448,12 +472,19 @@ fun ChatConversationScreen(
                             .background(ZentroSurfaceVariant),
                         contentAlignment = Alignment.Center
                     ) {
-                        Image(
-                            painter = painterResource(id = com.example.R.drawable.zentro_vip_hero),
-                            contentDescription = "Participant Avatar",
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop
+                        Text(
+                            text = session.participantName.firstOrNull()?.uppercase() ?: "?",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
                         )
+                        participant?.avatarUrl?.takeIf { it.startsWith("http") }?.let { avatar ->
+                            AsyncImage(
+                                model = avatar,
+                                contentDescription = "Participant Avatar",
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.width(10.dp))
@@ -475,7 +506,7 @@ fun ChatConversationScreen(
                             }
                         }
                         Text(
-                            text = "${session.statusTime} • 4K Encrypted",
+                            text = session.participantHandle.ifBlank { "Chat" },
                             fontSize = 11.sp,
                             color = ZentroCyan,
                             maxLines = 1,
@@ -546,7 +577,7 @@ fun ChatConversationScreen(
                             if (!viewModel.verifyRestrictedAction()) {
                                 return@IconButton
                             }
-                            if (!session.isMutualFollow) {
+                            if (!mutualFollow) {
                                 viewModel.showToast("🔒 Follow Back आवश्यक है! ${session.participantName} के साथ दोनों तरफ से रिक्रूट होने पर ही ऑडियो कॉल अनलॉक होगी।")
                             } else {
                                 onStartCall(session.participantName, false)
@@ -557,7 +588,7 @@ fun ChatConversationScreen(
                             .clip(CircleShape)
                             .border(
                                 2.dp,
-                                if (session.isMutualFollow) {
+                                if (mutualFollow) {
                                     Brush.sweepGradient(
                                         listOf(Color(0xFF00F0FF), Color.White, Color(0xFF0066FF), Color(0xFF00F0FF))
                                     )
@@ -567,7 +598,7 @@ fun ChatConversationScreen(
                                 CircleShape
                             )
                             .background(
-                                if (session.isMutualFollow) {
+                                if (mutualFollow) {
                                     Brush.verticalGradient(
                                         listOf(Color(0xFFFFFFFF), Color(0xFFCFD8DC), Color(0xFF78909C), Color(0xFF263238))
                                     )
@@ -592,10 +623,10 @@ fun ChatConversationScreen(
                                     )
                             )
                             Icon(
-                                imageVector = if (session.isMutualFollow) Icons.Default.Call else Icons.Default.Lock,
+                                imageVector = if (mutualFollow) Icons.Default.Call else Icons.Default.Lock,
                                 contentDescription = "Native WebRTC 4K Audio Call",
-                                tint = if (session.isMutualFollow) Color.Black else Color(0xFFFF2A85),
-                                modifier = Modifier.size(if (session.isMutualFollow) 21.dp else 17.dp)
+                                tint = if (mutualFollow) Color.Black else Color(0xFFFF2A85),
+                                modifier = Modifier.size(if (mutualFollow) 21.dp else 17.dp)
                             )
                         }
                     }
@@ -608,7 +639,7 @@ fun ChatConversationScreen(
                             if (!viewModel.verifyRestrictedAction()) {
                                 return@IconButton
                             }
-                            if (!session.isMutualFollow) {
+                            if (!mutualFollow) {
                                 viewModel.showToast("🔒 Follow Back आवश्यक है! ${session.participantName} के साथ दोनों तरफ से रिक्रूट होने पर ही 4K वीडियो कॉल अनलॉक होगी।")
                             } else {
                                 onStartCall(session.participantName, true)
@@ -619,7 +650,7 @@ fun ChatConversationScreen(
                             .clip(CircleShape)
                             .border(
                                 2.dp,
-                                if (session.isMutualFollow) {
+                                if (mutualFollow) {
                                     Brush.sweepGradient(
                                         listOf(Color(0xFFFF007F), Color.White, Color(0xFFFF2A85), Color(0xFFFF007F))
                                     )
@@ -629,7 +660,7 @@ fun ChatConversationScreen(
                                 CircleShape
                             )
                             .background(
-                                if (session.isMutualFollow) {
+                                if (mutualFollow) {
                                     Brush.verticalGradient(
                                         listOf(Color(0xFFFFFFFF), Color(0xFFCFD8DC), Color(0xFF78909C), Color(0xFF263238))
                                     )
@@ -654,10 +685,10 @@ fun ChatConversationScreen(
                                     )
                             )
                             Icon(
-                                imageVector = if (session.isMutualFollow) Icons.Default.Videocam else Icons.Default.Lock,
+                                imageVector = if (mutualFollow) Icons.Default.Videocam else Icons.Default.Lock,
                                 contentDescription = "Native WebRTC 4K Video Call",
-                                tint = if (session.isMutualFollow) Color.Black else Color(0xFFFF2A85),
-                                modifier = Modifier.size(if (session.isMutualFollow) 23.dp else 17.dp)
+                                tint = if (mutualFollow) Color.Black else Color(0xFFFF2A85),
+                                modifier = Modifier.size(if (mutualFollow) 23.dp else 17.dp)
                             )
                         }
                     }
@@ -773,6 +804,11 @@ fun ChatConversationScreen(
                 items(filteredMessages) { msg ->
                     ChatMessageBubble(
                         message = msg,
+                        translatedText = translations[viewModel.translationKey(msg.id, translationLanguage)],
+                        targetLanguage = translationLanguage,
+                        isTranslating = msg.id in translatingMessageIds,
+                        translationError = translationError,
+                        onTranslate = { viewModel.translateMessages(listOf(msg), translationLanguage, force = true) },
                         onUnsend = if (msg.isFromMe) ({ viewModel.unsendChatMessage(msg.id) }) else null
                     )
                 }
@@ -786,7 +822,7 @@ fun ChatConversationScreen(
                     .fillMaxWidth()
                     .navigationBarsPadding()
             ) {
-                if (!session.isMutualFollow) {
+                if (!mutualFollow) {
                     // MUTUAL FOLLOW MANDATORY BAR (User requirement: जब दोनों एक-दूसरे को फॉलो करेंगे सिर्फ तभी चैट और कॉल अनलॉक होगा)
                     Column(
                         modifier = Modifier
@@ -804,15 +840,15 @@ fun ChatConversationScreen(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "🔒 Follow Back Required",
+                                text = "🔒 Mutual Follow Required",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
                             )
                         }
                         Text(
-                            text = if (!session.isFollowing)
-                                "${session.participantName} को Follow करें। जब वे आपको Follow Back करेंगे, तभी चैट, वॉयस कॉल और वीडियो कॉल अनलॉक होंगे."
+                            text = if (!isFollowing)
+                                "${session.participantName} को Follow करें। आप दोनों के एक-दूसरे को Follow करने पर चैट और कॉल अनलॉक होंगे."
                             else
                                 "आपने Follow कर लिया है। ${session.participantName} के Follow Back करते ही चैट और कॉल अनलॉक हो जाएंगे.",
                             fontSize = 10.5.sp,
@@ -830,7 +866,7 @@ fun ChatConversationScreen(
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF2A85))
                         ) {
                             Text(
-                                text = if (session.isFollowing) "Following ✓ (Unfollow)" else "Follow ${session.participantName}",
+                                text = if (isFollowing) "Following ✓ (Unfollow)" else "Follow ${session.participantName}",
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
@@ -943,7 +979,7 @@ fun ChatConversationScreen(
                         TextField(
                             value = typedText,
                             onValueChange = { typedText = it },
-                            placeholder = { Text("4K Encrypted message...", fontSize = 12.sp, color = Color(0xFF9EA7C4)) },
+                            placeholder = { Text("Message...", fontSize = 12.sp, color = Color(0xFF9EA7C4)) },
                             modifier = Modifier
                                 .weight(1f)
                                 .border(1.dp, Color(0xFF3D2B5E), RoundedCornerShape(24.dp))
@@ -977,7 +1013,7 @@ fun ChatConversationScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Mic,
-                                contentDescription = "Send Voice",
+                                contentDescription = "Voice messages unavailable",
                                 tint = Color(0xFFFF2A85),
                                 modifier = Modifier.size(20.dp)
                             )
@@ -1306,7 +1342,15 @@ fun ChatConversationScreen(
 }
 
 @Composable
-private fun ChatMessageBubble(message: ChatMessage, onUnsend: (() -> Unit)? = null) {
+private fun ChatMessageBubble(
+    message: ChatMessage,
+    translatedText: String?,
+    targetLanguage: String,
+    isTranslating: Boolean,
+    translationError: String?,
+    onTranslate: () -> Unit,
+    onUnsend: (() -> Unit)? = null
+) {
     val isMe = message.isFromMe
 
     Row(
@@ -1361,8 +1405,7 @@ private fun ChatMessageBubble(message: ChatMessage, onUnsend: (() -> Unit)? = nu
                                 .background(Color.Black.copy(alpha = 0.4f))
                         ) {
                             ChatMediaImage(
-                                mediaUrl = message.mediaUrl,
-                                fallbackRes = com.example.R.drawable.zentro_vip_hero
+                                mediaUrl = message.mediaUrl
                             )
                         }
                         Spacer(modifier = Modifier.height(6.dp))
@@ -1372,26 +1415,16 @@ private fun ChatMessageBubble(message: ChatMessage, onUnsend: (() -> Unit)? = nu
                         fontSize = 14.sp,
                         color = Color.White,
                         fontWeight = FontWeight.Medium,
-                        lineHeight = 20.sp
+                        lineHeight = 20.sp,
+                        style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content)
                     )
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Row(
-                        modifier = Modifier.align(Alignment.End),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "4K • Encrypted",
-                            fontSize = 9.sp,
-                            color = Color.White.copy(alpha = 0.75f)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "✓✓",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF00E5FF)
-                        )
-                    }
+                    MessageTranslation(
+                        translatedText = translatedText,
+                        targetLanguage = targetLanguage,
+                        isTranslating = isTranslating,
+                        translationError = translationError,
+                        onTranslate = onTranslate
+                    )
                 }
             }
         } else {
@@ -1436,8 +1469,7 @@ private fun ChatMessageBubble(message: ChatMessage, onUnsend: (() -> Unit)? = nu
                                 .background(Color.Black.copy(alpha = 0.4f))
                         ) {
                             ChatMediaImage(
-                                mediaUrl = message.mediaUrl,
-                                fallbackRes = com.example.R.drawable.zentro_chat_bg
+                                mediaUrl = message.mediaUrl
                             )
                         }
                         Spacer(modifier = Modifier.height(6.dp))
@@ -1447,45 +1479,116 @@ private fun ChatMessageBubble(message: ChatMessage, onUnsend: (() -> Unit)? = nu
                         fontSize = 14.sp,
                         color = Color(0xFFF0EDF6),
                         fontWeight = FontWeight.Normal,
-                        lineHeight = 20.sp
+                        lineHeight = 20.sp,
+                        style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content)
                     )
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Row(
-                        modifier = Modifier.align(Alignment.End),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "4K • Verified",
-                            fontSize = 9.sp,
-                            color = Color(0xFF00E5FF)
-                        )
-                    }
+                    MessageTranslation(
+                        translatedText = translatedText,
+                        targetLanguage = targetLanguage,
+                        isTranslating = isTranslating,
+                        translationError = translationError,
+                        onTranslate = onTranslate
+                    )
                 }
             }
         }
     }
 }
 
+@Composable
+private fun MessageTranslation(
+    translatedText: String?,
+    targetLanguage: String,
+    isTranslating: Boolean,
+    translationError: String?,
+    onTranslate: () -> Unit
+) {
+    if (translatedText != null) {
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "Translated · ${targetLanguage.uppercase()}",
+            fontSize = 9.sp,
+            color = Color(0xFF80DEEA),
+            fontWeight = FontWeight.SemiBold
+        )
+        Text(
+            text = translatedText,
+            fontSize = 14.sp,
+            color = Color.White,
+            lineHeight = 20.sp,
+            style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content)
+        )
+    } else if (translationError != null && !isTranslating) {
+        Text(
+            text = "Translation unavailable. Original message is preserved.",
+            fontSize = 9.sp,
+            color = Color(0xFFFFB4AB)
+        )
+    }
+
+    TextButton(
+        onClick = onTranslate,
+        enabled = !isTranslating,
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+        modifier = Modifier.heightIn(min = 28.dp)
+    ) {
+        if (isTranslating) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(12.dp),
+                color = Color(0xFF80DEEA),
+                strokeWidth = 1.5.dp
+            )
+            Spacer(modifier = Modifier.width(5.dp))
+        } else {
+            Icon(
+                imageVector = Icons.Default.Translate,
+                contentDescription = null,
+                tint = Color(0xFF80DEEA),
+                modifier = Modifier.size(12.dp)
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+        }
+        Text(
+            text = if (translatedText == null) "Translate" else "Translate again",
+            color = Color(0xFF80DEEA),
+            fontSize = 10.sp
+        )
+    }
+}
+
 
 /** Shows the real photo when the message holds a URL/Uri (Cloudinary https or local), else a bundled placeholder. */
 @Composable
-private fun ChatMediaImage(mediaUrl: String?, fallbackRes: Int) {
+private fun ChatMediaImage(mediaUrl: String?) {
     val isRealMedia = mediaUrl != null &&
         (mediaUrl.startsWith("http") || mediaUrl.startsWith("content:") || mediaUrl.startsWith("file:"))
     if (isRealMedia) {
-        AsyncImage(
-            model = mediaUrl,
-            contentDescription = "Attached Media",
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop,
-            error = painterResource(id = fallbackRes)
-        )
+        var loadFailed by remember(mediaUrl) { mutableStateOf(false) }
+        if (loadFailed) {
+            Box(
+                modifier = Modifier.fillMaxSize().background(Color(0xFF21183B)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Default.BrokenImage, contentDescription = null, tint = Color(0xFF9EA7C4))
+                    Text("Media unavailable", color = Color(0xFF9EA7C4), fontSize = 11.sp)
+                }
+            }
+        } else {
+            AsyncImage(
+                model = mediaUrl,
+                contentDescription = "Attached Media",
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                onError = { loadFailed = true }
+            )
+        }
     } else {
-        Image(
-            painter = painterResource(id = fallbackRes),
-            contentDescription = "Attached Media",
+        Box(
             modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop
-        )
+            contentAlignment = Alignment.Center
+        ) {
+            Text("Media unavailable", color = Color(0xFF9EA7C4), fontSize = 11.sp)
+        }
     }
 }

@@ -37,6 +37,14 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
     private val _isGeminiTyping = MutableStateFlow(false)
     val isGeminiTyping: StateFlow<Boolean> = _isGeminiTyping.asStateFlow()
 
+    private val _messageTranslations = MutableStateFlow<Map<String, String>>(emptyMap())
+    val messageTranslations: StateFlow<Map<String, String>> = _messageTranslations.asStateFlow()
+    private val _translatingMessageIds = MutableStateFlow<Set<String>>(emptySet())
+    val translatingMessageIds: StateFlow<Set<String>> = _translatingMessageIds.asStateFlow()
+    private val _translationError = MutableStateFlow<String?>(null)
+    val translationError: StateFlow<String?> = _translationError.asStateFlow()
+    private var translationGeneration = 0
+
     // Navigation and screen state: default starts on "feed"
     private val _currentScreen = MutableStateFlow("auth") // Guests always boot to authentication
     val currentScreen: StateFlow<String> = _currentScreen.asStateFlow()
@@ -246,9 +254,11 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         speechManager.onQuickCallTriggered = {
-            agoraManager.startCall(peerName = "MD Naushad Alam", isVideo = false)
-            navigateTo("call")
-            showToast("🎙️ Voice Command: Quick Call Auto-Connecting...")
+            verifyMutualFollowForCall("MD Naushad Alam", isVideo = false) {
+                agoraManager.startCall(peerName = "MD Naushad Alam", isVideo = false)
+                navigateTo("call")
+                showToast("🎙️ Call request verified.")
+            }
         }
 
         speechManager.onLockChatTriggered = {
@@ -635,11 +645,13 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
             authId = authId,
             avatarUrl = avatar
         )
+        clearTranslationState()
         _currentUser.value = user
         _currentScreen.value = "feed"
         CloudRepository.fetchMySettings()
             .onSuccess { _settingsState.value = it }
             .onFailure { showToast("Settings Supabase से लोड नहीं हुईं: ${it.message ?: "अनुरोध विफल"}") }
+        syncMyFollowGraph()
         if (user.isVipAdmin) cloud.verifyAdminAuthorization()
         cloud.refreshNow()
         showToast(if (user.isVipAdmin) "👑 Supabase Admin सत्यापित" else "स्वागत है ${user.fullName}")
@@ -812,6 +824,7 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
             SupabaseClient.clearSession()
             cloud.clearAdminAuthorization()
             authPrefs().edit().clear().apply()
+            clearTranslationState()
             // Drop everything held in memory for the signed-out user
             _settingsState.value = AccountSettingsState()
             _privateVaultState.value = PrivateVaultState()
@@ -965,12 +978,19 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
         val me = _currentUser.value
         if (target.id == me.id) return
         viewModelScope.launch {
-            val result = repository.toggleFollowEdge(me.id, target.id)
-            result.me?.let { _currentUser.value = it }
-            if (result.nowFollowing) {
-                val theyFollowMe = target.id in followerIds.value
+            val shouldFollow = target.id !in followingIds.value
+            val result = CloudRepository.setMyFollow(target.id, shouldFollow)
+            if (result.isFailure) {
+                showToast("Follow Supabase में सेव नहीं हुआ: ${result.exceptionOrNull()?.message ?: "अनुरोध विफल"}")
+                return@launch
+            }
+            val remoteStatus = result.getOrThrow()
+            val localResult = repository.setFollowEdge(me.id, target.id, remoteStatus.isFollowing)
+            localResult.me?.let { _currentUser.value = it }
+            repository.setFollowEdge(target.id, me.id, remoteStatus.followsMe)
+            if (remoteStatus.isFollowing) {
                 showToast(
-                    if (theyFollowMe) "🎉 You and ${target.fullName} follow each other. Chat & calls unlocked!"
+                    if (remoteStatus.isMutual) "🎉 You and ${target.fullName} follow each other. Chat & calls unlocked!"
                     else "Followed ${target.fullName}. Chat unlocks when they follow you back."
                 )
             } else {
@@ -991,6 +1011,76 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
             }
             toggleFollow(other)
         }
+    }
+
+    fun isMutualFollow(session: ChatSession): Boolean {
+        val handle = session.participantHandle.trim().removePrefix("@").lowercase()
+        val target = allUsers.value.firstOrNull {
+            it.username.lowercase() == handle || it.fullName.equals(session.participantName, ignoreCase = true)
+        } ?: return false
+        return target.id in followingIds.value && target.id in followerIds.value
+    }
+
+    private suspend fun syncMyFollowGraph() {
+        val userId = _currentUser.value.id
+        CloudRepository.fetchMyFollowGraph()
+            .onSuccess { graph -> repository.replaceFollowGraph(userId, graph.followingIds, graph.followerIds) }
+            .onFailure { showToast("Follow सूची Supabase से लोड नहीं हुई: ${it.message ?: "अनुरोध विफल"}") }
+    }
+
+    fun refreshMyFollowGraph() {
+        viewModelScope.launch { syncMyFollowGraph() }
+    }
+
+    fun verifyMutualFollowForCall(
+        peerName: String,
+        isVideo: Boolean,
+        peerHandle: String = "",
+        onAllowed: () -> Unit
+    ) {
+        viewModelScope.launch {
+            val callLabel = if (isVideo) "वीडियो कॉल" else "ऑडियो कॉल"
+            val handle = peerHandle.trim().removePrefix("@").lowercase()
+            val target = allUsers.value.firstOrNull {
+                (handle.isNotBlank() && it.username.equals(handle, ignoreCase = true)) ||
+                    it.fullName.equals(peerName, ignoreCase = true) ||
+                    it.username.equals(peerName.removePrefix("@"), ignoreCase = true)
+            }
+            if (target == null) {
+                showToast("$callLabel नहीं हो सकती: Supabase प्रोफ़ाइल नहीं मिली।")
+                return@launch
+            }
+            val verified = CloudRepository.verifyMutualFollow(target.id)
+            if (verified.isFailure) {
+                showToast("$callLabel लॉक है: Follow स्थिति सत्यापित नहीं हो सकी।")
+            } else if (verified.getOrThrow()) {
+                onAllowed()
+            } else {
+                showToast("$callLabel लॉक है: आप दोनों को एक-दूसरे को Follow करना होगा।")
+            }
+        }
+    }
+
+    private suspend fun verifyMutualFollowForSession(session: ChatSession): Boolean {
+        val handle = session.participantHandle.trim().removePrefix("@").lowercase()
+        val target = allUsers.value.firstOrNull {
+            it.username.equals(handle, ignoreCase = true) ||
+                it.fullName.equals(session.participantName, ignoreCase = true)
+        }
+        if (target == null) {
+            showToast("यह चैट उपलब्ध नहीं है: Supabase प्रोफ़ाइल नहीं मिली।")
+            return false
+        }
+        val result = CloudRepository.verifyMutualFollow(target.id)
+        if (result.isFailure) {
+            showToast("चैट लॉक है: Follow स्थिति सत्यापित नहीं हो सकी।")
+            return false
+        }
+        if (!result.getOrThrow()) {
+            showToast("चैट लॉक है: आप दोनों को एक-दूसरे को Follow करना होगा।")
+            return false
+        }
+        return true
     }
 
     /** Find the user behind a chat handle (e.g. "@zoyamirza"). */
@@ -1054,18 +1144,21 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
 
     /** Sends a gallery photo/video into a chat: uploaded to Cloudinary first, so the message holds a real https URL. */
     fun uploadAndSendChatMedia(sessionId: String, uri: Uri, title: String = "Chat Photo/Video") {
-        if (!cloudinary.isConfigured) {
-            // No cloud storage available: send it from this phone as before, quietly.
-            sendMediaMessage(sessionId, uri.toString(), title)
-            return
-        }
-        showToast("☁️ अपलोड हो रहा है...")
-        uploadToCloudinary(uri, "zentro/chat") { result ->
-            result.onSuccess {
-                sendMediaMessage(sessionId, it.secureUrl, title)
-                showToast("☁️ अपलोड होकर चैट में भेजा गया")
-            }.onFailure {
-                showToast("❌ अपलोड नहीं हो पाया। इंटरनेट जाँचकर फिर कोशिश करें।")
+        viewModelScope.launch {
+            val session = repository.getChatSessionById(sessionId) ?: return@launch
+            if (!verifyMutualFollowForSession(session)) return@launch
+            if (!cloudinary.isConfigured) {
+                showToast("चैट मीडिया अपलोड के लिए Cloudinary सेटअप आवश्यक है।")
+                return@launch
+            }
+            showToast("☁️ अपलोड हो रहा है...")
+            uploadToCloudinary(uri, "zentro/chat") { result ->
+                result.onSuccess {
+                    sendMediaMessage(sessionId, it.secureUrl, title)
+                    showToast("☁️ अपलोड होकर चैट में भेजा गया")
+                }.onFailure {
+                    showToast("❌ अपलोड नहीं हो पाया। इंटरनेट जाँचकर फिर कोशिश करें।")
+                }
             }
         }
     }
@@ -1081,6 +1174,8 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
 
     fun sendMediaMessage(sessionId: String, mediaUrl: String, title: String = "Chat Photo/Video") {
         viewModelScope.launch {
+            val session = repository.getChatSessionById(sessionId) ?: return@launch
+            if (!verifyMutualFollowForSession(session)) return@launch
             repository.sendMediaMessage(sessionId, mediaUrl)
             // Auto-save sent/received media into Settings Private Vault (User Requirement)
             addMediaToPrivateVault(
@@ -1187,8 +1282,9 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
 
     fun sendVoiceMessage(sessionId: String) {
         viewModelScope.launch {
-            repository.sendVoiceMessage(sessionId)
-            showToast("🎙️ वॉयस मैसेज भेजा गया!")
+            val session = repository.getChatSessionById(sessionId) ?: return@launch
+            if (!verifyMutualFollowForSession(session)) return@launch
+            showToast("Voice recording and secure upload are not configured. Nothing was sent.")
         }
     }
 
@@ -1196,15 +1292,14 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
         val session = _activeChatSession.value ?: return
         val text = com.example.util.BadWordFilter.mask(rawText)
         if (text != rawText) showToast("⚠️ अपशब्द हटा दिए गए")
+        val isAiChat = session.id == "chat_gemini_ai" ||
+            session.id == "chat_faceswap_ai" ||
+            session.participantHandle.contains("ai", ignoreCase = true) ||
+            session.participantName.contains("gemini", ignoreCase = true)
+
         viewModelScope.launch {
+            if (!isAiChat && !verifyMutualFollowForSession(session)) return@launch
             repository.sendMessage(session.id, text, isFromMe = true)
-
-            // Trigger real Gemini AI if chatting with Gemini or AI Face-Swap Studio
-            val isAiChat = session.id == "chat_gemini_ai" ||
-                    session.id == "chat_faceswap_ai" ||
-                    session.participantHandle.contains("ai", ignoreCase = true) ||
-                    session.participantName.contains("gemini", ignoreCase = true)
-
             if (isAiChat) {
                 _isGeminiTyping.value = true
                 val history = repository.getMessagesForSession(session.id).firstOrNull().orEmpty().map {
@@ -1214,6 +1309,57 @@ class ZentroViewModel(application: Application) : AndroidViewModel(application) 
                 result.onSuccess { repository.sendMessage(session.id, it, isFromMe = false) }
                     .onFailure { showToast("AI सेवा उपलब्ध नहीं है: ${it.message ?: "अनुरोध विफल"}") }
                 _isGeminiTyping.value = false
+            }
+        }
+    }
+
+    fun translationKey(messageId: String, targetLanguage: String): String = "$targetLanguage::$messageId"
+
+    private fun clearTranslationState() {
+        translationGeneration += 1
+        _messageTranslations.value = emptyMap()
+        _translatingMessageIds.value = emptySet()
+        _translationError.value = null
+    }
+
+    fun translateMessages(messages: List<ChatMessage>, targetLanguage: String, force: Boolean = false) {
+        if (targetLanguage !in setOf("en", "hi", "ur", "ar", "es", "fr")) return
+        val requestGeneration = translationGeneration
+        val inFlight = _translatingMessageIds.value
+        val candidates = messages
+            .filter { it.content.isNotBlank() && it.mediaUrl == null }
+            .filterNot { translationKey(it.id, targetLanguage) in inFlight }
+            .filter { force || translationKey(it.id, targetLanguage) !in _messageTranslations.value }
+        if (candidates.isEmpty()) return
+
+        val messageIds = candidates.map { it.id }.toSet()
+        _translatingMessageIds.value = inFlight + messageIds
+        _translationError.value = null
+        viewModelScope.launch {
+            try {
+                if (requestGeneration != translationGeneration) return@launch
+                for (batch in candidates.chunked(25)) {
+                    val result = CloudRepository.translateMessages(
+                        batch.map { it.id to it.content },
+                        targetLanguage,
+                        force
+                    )
+                    if (result.isFailure) {
+                        if (requestGeneration == translationGeneration) {
+                            _translationError.value = result.exceptionOrNull()?.message
+                                ?: "Translation service is unavailable"
+                        }
+                        return@launch
+                    }
+                    if (requestGeneration != translationGeneration) return@launch
+                    val translations = result.getOrThrow()
+                    _messageTranslations.value = _messageTranslations.value +
+                        translations.mapKeys { (id, _) -> translationKey(id, targetLanguage) }
+                }
+            } finally {
+                if (requestGeneration == translationGeneration) {
+                    _translatingMessageIds.value = _translatingMessageIds.value - messageIds
+                }
             }
         }
     }

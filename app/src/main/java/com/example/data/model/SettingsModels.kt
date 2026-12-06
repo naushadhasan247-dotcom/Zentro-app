@@ -67,7 +67,18 @@ data class AccountSettingsState(
     // Family Center & Payments
     val familySupervisionActive: Boolean = false,
     val accountStatus: String = "Unknown"
-)
+) {
+    val translationLanguageCode: String
+        get() = when {
+            appLanguage.startsWith("Hindi", ignoreCase = true) -> "hi"
+            appLanguage.startsWith("Hinglish", ignoreCase = true) -> "hi"
+            appLanguage.startsWith("Urdu", ignoreCase = true) -> "ur"
+            appLanguage.startsWith("Arabic", ignoreCase = true) -> "ar"
+            appLanguage.startsWith("Spanish", ignoreCase = true) -> "es"
+            appLanguage.startsWith("French", ignoreCase = true) -> "fr"
+            else -> "en"
+        }
+}
 
 data class AdMobState(
     val isAppOpenAdLoaded: Boolean = true,

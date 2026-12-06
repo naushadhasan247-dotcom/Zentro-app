@@ -703,3 +703,155 @@ grant execute on function public.admin_stats(text), public.admin_list_users(text
   public.admin_post_broadcast(text,text,text,int), public.admin_clear_broadcasts(text),
   public.admin_update_config(text,int,boolean,text,text,boolean,text,text), public.admin_list_reports(text),
   public.admin_resolve_report(text,bigint,boolean) to authenticated;
+
+-- Authenticated follow graph. The client can only change its own edges; all relationship
+-- checks used by chat/calls are recomputed from this table on the server.
+create table if not exists public.user_follows (
+  follower_id uuid not null references auth.users(id) on delete cascade,
+  followee_id uuid not null references auth.users(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (follower_id, followee_id),
+  check (follower_id <> followee_id)
+);
+alter table public.user_follows enable row level security;
+revoke all on public.user_follows from public, anon, authenticated;
+
+create or replace function public.get_my_follow_graph()
+returns jsonb language sql stable security definer set search_path = public, auth set row_security = off
+as $$
+  select jsonb_build_object(
+    'following', coalesce((
+      select jsonb_agg(followee_id::text order by created_at desc)
+      from public.user_follows where follower_id = auth.uid()
+    ), '[]'::jsonb),
+    'followers', coalesce((
+      select jsonb_agg(follower_id::text order by created_at desc)
+      from public.user_follows where followee_id = auth.uid()
+    ), '[]'::jsonb)
+  )
+  where auth.uid() is not null
+$$;
+
+create or replace function public.are_mutual_followers(p_target_id uuid)
+returns boolean language sql stable security definer set search_path = public, auth set row_security = off
+as $$
+  select auth.uid() is not null and p_target_id is not null and p_target_id <> auth.uid()
+    and exists (select 1 from public.user_follows where follower_id = auth.uid() and followee_id = p_target_id)
+    and exists (select 1 from public.user_follows where follower_id = p_target_id and followee_id = auth.uid())
+$$;
+
+create or replace function public.set_my_follow(p_target_id uuid, p_following boolean)
+returns jsonb language plpgsql security definer set search_path = public, auth set row_security = off
+as $$
+declare now_following boolean; follows_me boolean;
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  if p_target_id is null or p_target_id = auth.uid() or p_following is null then
+    raise exception 'Invalid follow request';
+  end if;
+  if p_following then
+    insert into public.user_follows(follower_id, followee_id)
+    values (auth.uid(), p_target_id) on conflict do nothing;
+  else
+    delete from public.user_follows where follower_id = auth.uid() and followee_id = p_target_id;
+  end if;
+  select exists (select 1 from public.user_follows where follower_id = auth.uid() and followee_id = p_target_id)
+    into now_following;
+  select exists (select 1 from public.user_follows where follower_id = p_target_id and followee_id = auth.uid())
+    into follows_me;
+  update public.profiles
+    set following_count = (select count(*) from public.user_follows where follower_id = auth.uid()),
+        updated_at = now()
+    where auth_user_id = auth.uid();
+  update public.profiles
+    set followers_count = (select count(*) from public.user_follows where followee_id = p_target_id),
+        updated_at = now()
+    where auth_user_id = p_target_id;
+  return jsonb_build_object(
+    'is_following', now_following,
+    'follows_me', follows_me,
+    'is_mutual', now_following and follows_me
+  );
+end $$;
+
+revoke all on function public.get_my_follow_graph(), public.are_mutual_followers(uuid),
+  public.set_my_follow(uuid,boolean) from public, anon;
+grant execute on function public.get_my_follow_graph(), public.are_mutual_followers(uuid),
+  public.set_my_follow(uuid,boolean) to authenticated;
+
+-- A conversation is readable/sendable only when every other participant is a mutual follow.
+create or replace function public.is_chat_member(p_conversation_id uuid)
+returns boolean language sql stable security definer set search_path = public, auth set row_security = off
+as $$
+  select auth.uid() is not null
+    and exists (
+      select 1 from public.chat_members mine
+      where mine.conversation_id = p_conversation_id and mine.user_id = auth.uid()
+    )
+    and not exists (
+      select 1 from public.chat_members other_member
+      where other_member.conversation_id = p_conversation_id
+        and other_member.user_id <> auth.uid()
+        and not public.are_mutual_followers(other_member.user_id)
+    )
+$$;
+drop policy if exists "creator adds members" on public.chat_members;
+create policy "creator adds mutually-following members" on public.chat_members for insert to authenticated
+with check (
+  public.is_chat_creator(conversation_id)
+  and (user_id = auth.uid() or public.are_mutual_followers(user_id))
+);
+
+-- Per-user translations are private. The original chat message remains in local chat history;
+-- only translated variants are synchronized, scoped to the signed-in user and message id.
+create table if not exists public.my_message_translations (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  message_id text not null check (length(message_id) between 1 and 128),
+  target_language text not null check (target_language in ('en','hi','ur','ar','es','fr')),
+  translated_text text not null check (length(translated_text) between 1 and 12000),
+  updated_at timestamptz not null default now(),
+  primary key (user_id, message_id, target_language)
+);
+alter table public.my_message_translations enable row level security;
+revoke all on public.my_message_translations from public, anon, authenticated;
+
+create or replace function public.get_my_message_translations(p_message_ids text[], p_target_language text)
+returns table(message_id text, translated_text text)
+language sql stable security definer set search_path = public, auth set row_security = off
+as $$
+  select t.message_id, t.translated_text
+  from public.my_message_translations t
+  where auth.uid() is not null and t.user_id = auth.uid()
+    and t.target_language = p_target_language and t.message_id = any(p_message_ids)
+$$;
+
+create or replace function public.save_my_message_translations(p_translations jsonb, p_target_language text)
+returns void language plpgsql security definer set search_path = public, auth set row_security = off
+as $$
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  if p_target_language is null or p_target_language not in ('en','hi','ur','ar','es','fr') then
+    raise exception 'Unsupported language';
+  end if;
+  if p_translations is null or jsonb_typeof(p_translations) <> 'array' or jsonb_array_length(p_translations) > 25 then
+    raise exception 'Invalid translation batch';
+  end if;
+  if exists (
+    select 1 from jsonb_array_elements(p_translations) as entry(item)
+    where jsonb_typeof(item) <> 'object'
+      or length(coalesce(item->>'message_id','')) not between 1 and 128
+      or length(coalesce(item->>'translated_text','')) not between 1 and 12000
+  ) then
+    raise exception 'Invalid translation item';
+  end if;
+  insert into public.my_message_translations(user_id, message_id, target_language, translated_text, updated_at)
+  select auth.uid(), item->>'message_id', p_target_language, item->>'translated_text', now()
+  from jsonb_array_elements(p_translations) as entry(item)
+  on conflict (user_id, message_id, target_language) do update
+    set translated_text = excluded.translated_text, updated_at = excluded.updated_at;
+end $$;
+
+revoke all on function public.get_my_message_translations(text[],text),
+  public.save_my_message_translations(jsonb,text) from public, anon;
+grant execute on function public.get_my_message_translations(text[],text),
+  public.save_my_message_translations(jsonb,text) to authenticated;
