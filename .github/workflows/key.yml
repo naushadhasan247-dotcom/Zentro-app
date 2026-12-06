@@ -1,0 +1,16 @@
+name: Generate Keystore
+on:
+  workflow_dispatch:
+jobs:
+  gen:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Make Keystore
+        run: |
+          keytool -genkeypair -v -keystore my-upload-key.jks -keyalg RSA -keysize 2048 -validity 10000 -alias nestroflox_key -storepass Nestroflox123 -keypass Nestroflox123 -dname "CN=Nestroflox, OU=App, O=Nestroflox, L=Sariya, S=Jharkhand, C=IN"
+          base64 -w 0 my-upload-key.jks > key.txt
+      - name: Upload Keystore Text
+        uses: actions/upload-artifact@v4
+        with:
+          name: My-Keystore-Code
+          path: key.txt
