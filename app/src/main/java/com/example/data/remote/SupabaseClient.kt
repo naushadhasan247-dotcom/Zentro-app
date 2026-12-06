@@ -257,12 +257,7 @@ object SupabaseClient {
         return execute(request).mapCatching { JSONObject(it) }
     }
 
-    suspend fun insert(table: String, json: JSONObject): Result<JSONObject> {
-        if (!isConfigured) return Result.failure(IllegalStateException("Supabase not configured"))
-        val req = builder("$table").header("Prefer", "return=representation")
-            .post(json.toString().toRequestBody(jsonType)).build()
-        return execute(req).mapCatching { JSONArray(it).optJSONObject(0) ?: JSONObject() }
-    }
+
 
     suspend fun update(table: String, query: String, json: JSONObject): Result<String> {
         if (!isConfigured) return Result.failure(IllegalStateException("Supabase not configured"))
