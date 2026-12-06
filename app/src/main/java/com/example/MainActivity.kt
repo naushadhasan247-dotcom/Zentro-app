@@ -1,7 +1,6 @@
 package com.example
 
 import android.Manifest
-import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -35,14 +34,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.screens.auth.AuthScreen
-import com.example.ui.screens.call.WebRtcCallScreen
+import com.example.ui.screens.call.Agora4KCallScreen
 import com.example.ui.screens.camera.CameraStudioScreen
 import com.example.ui.screens.chat.ChatConversationScreen
 import com.example.ui.screens.chat.ChatListScreen
@@ -54,45 +51,20 @@ import com.example.ui.screens.profile.ProfileScreen
 import com.example.ui.screens.settings.InstagramSettingsScreen
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.ZentroViewModel
-import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
     private val viewModel: ZentroViewModel by viewModels()
-
-    override fun onStart() {
-        super.onStart()
-        viewModel.adManager.attachActivity(this)
-        viewModel.adManager.onAppSessionStarted()
-    }
-
-    override fun onStop() {
-        if (!isChangingConfigurations) {
-            viewModel.adManager.onAppSessionEnded()
-        }
-        viewModel.adManager.attachActivity(null)
-        super.onStop()
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        handleOAuthIntent(intent)
-    }
-
-    private fun handleOAuthIntent(intent: Intent?) {
-        intent?.data?.let { viewModel.handleAuthRedirect(it) }
-    }
+    private val pendingAuthCallback = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        acceptAuthCallback(intent)
         enableEdgeToEdge()
-        viewModel.adManager.initialize(this)
-        handleOAuthIntent(intent)
+        viewModel.adMobManager.initialize(this)
 
         setContent {
-            val settings by viewModel.settingsState.collectAsState()
-            ZentroTheme(themeName = settings.appTheme) {
+            ZentroTheme {
                 // Cloud gates (force update / maintenance / ban) replace the whole app and cannot be dismissed.
                 val cloudGate by viewModel.cloud.gate.collectAsState()
                 if (cloudGate != com.example.ui.viewmodel.AppGate.OPEN) {
@@ -102,9 +74,11 @@ class MainActivity : ComponentActivity() {
                 com.example.ui.screens.system.BroadcastDialogHost(viewModel.cloud)
 
                 val currentScreen by viewModel.currentScreen.collectAsState()
-                val callState by viewModel.callManager.callState.collectAsState()
+                val agoraState by viewModel.agoraManager.callState.collectAsState()
+                val snackbarMessage by viewModel.snackbarMessage.collectAsState()
                 val activeSession by viewModel.activeChatSession.collectAsState()
 
+                val snackbarHostState = remember { SnackbarHostState() }
 
                 // Request Camera, Audio & Media Images Permissions (User requirement: Camera, Record Audio, Media Images)
                 val permissionLauncher = rememberLauncherForActivityResult(
@@ -136,6 +110,14 @@ class MainActivity : ComponentActivity() {
                     permissionLauncher.launch(permissionsList.toTypedArray())
                 }
 
+                // Show Snackbar toasts
+                LaunchedEffect(snackbarMessage) {
+                    snackbarMessage?.let { msg ->
+                        snackbarHostState.showSnackbar(msg)
+                        viewModel.clearToast()
+                    }
+                }
+
                 // BackHandler
                 BackHandler(enabled = currentScreen != "feed") {
                     when (currentScreen) {
@@ -146,25 +128,19 @@ class MainActivity : ComponentActivity() {
                         "auth" -> viewModel.navigateTo("profile")
                         "faceswap" -> viewModel.navigateTo("feed")
                         "camera" -> viewModel.navigateTo("feed")
-                        "camera_video" -> viewModel.navigateTo("feed")
-                        "camera_story" -> viewModel.navigateTo("feed")
                         "live" -> viewModel.navigateTo("feed")
                         "call" -> {
-                            viewModel.callManager.endCall()
+                            viewModel.agoraManager.endCall()
                             viewModel.navigateTo("feed")
                         }
                         else -> viewModel.navigateTo("feed")
                     }
                 }
 
-                val isRtlLanguage = settings.appLanguage.startsWith("Urdu", ignoreCase = true) ||
-                    settings.appLanguage.startsWith("Arabic", ignoreCase = true)
-                CompositionLocalProvider(
-                    LocalLayoutDirection provides if (isRtlLanguage) LayoutDirection.Rtl else LayoutDirection.Ltr
-                ) {
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
-                    containerColor = MaterialTheme.colorScheme.background,
+                    containerColor = ZentroBackground,
+                    snackbarHost = { SnackbarHost(snackbarHostState) },
                     bottomBar = {
                         // Hide bottom bar in auth, camera, in-call, chat detail, faceswap
                         if (currentScreen in listOf("feed", "search", "reels", "chats", "profile")) {
@@ -184,8 +160,15 @@ class MainActivity : ComponentActivity() {
                         when (currentScreen) {
                             "feed" -> FeedScreen(
                                 viewModel = viewModel,
-                                onCreateVideo = { viewModel.navigateTo("camera_video") },
-                                onAddStory = { viewModel.navigateTo("camera_story") }
+                                onOpenStoryCamera = { viewModel.navigateTo("camera") },
+                                onOpenLive = { viewModel.navigateTo("live") },
+                                onOpenChats = { viewModel.navigateTo("chats") },
+                                onOpenSettings = { viewModel.navigateTo("settings") },
+                                onOpenFaceSwap = { viewModel.navigateTo("faceswap") },
+                                onStartAgoraCall = { peerName ->
+                                    viewModel.agoraManager.startCall(peerName = peerName)
+                                    viewModel.navigateTo("call")
+                                }
                             )
                             "search" -> ExploreSearchScreen(
                                 viewModel = viewModel,
@@ -198,39 +181,17 @@ class MainActivity : ComponentActivity() {
                             "reels" -> com.example.ui.screens.reels.ReelsScreen(
                                 viewModel = viewModel,
                                 onStartAgoraCall = { peerName ->
-                                    viewModel.verifyMutualFollowForCall(peerName, isVideo = false) { target ->
-                                        viewModel.callManager.startCall(peerName = peerName, peerId = target.id)
-                                        viewModel.navigateTo("call")
-                                    }
+                                    viewModel.agoraManager.startCall(peerName = peerName)
+                                    viewModel.navigateTo("call")
                                 }
                             )
                             "camera" -> CameraStudioScreen(
                                 viewModel = viewModel,
                                 onBack = { viewModel.navigateTo("feed") }
                             )
-                            "camera_video" -> CameraStudioScreen(
-                                viewModel = viewModel,
-                                onBack = { viewModel.navigateTo("feed") },
-                                initialMode = com.example.ui.screens.camera.CameraCaptureMode.VIDEO
-                            )
-                            "camera_story" -> CameraStudioScreen(
-                                viewModel = viewModel,
-                                onBack = { viewModel.navigateTo("feed") },
-                                isStory = true
-                            )
                             "chats" -> ChatListScreen(
                                 viewModel = viewModel,
-                                onBack = { viewModel.navigateTo("feed") },
-                                onStartCall = { peerName, isVideo ->
-                                    viewModel.verifyMutualFollowForCall(peerName, isVideo) { target ->
-                                        viewModel.callManager.startCall(
-                                            peerName = peerName,
-                                            peerId = target.id,
-                                            isVideo = isVideo
-                                        )
-                                        viewModel.navigateTo("call")
-                                    }
-                                }
+                                onBack = { viewModel.navigateTo("feed") }
                             )
                             "chat_detail" -> {
                                 activeSession?.let { session ->
@@ -239,18 +200,12 @@ class MainActivity : ComponentActivity() {
                                         session = session,
                                         onBack = { viewModel.navigateTo("chats") },
                                         onStartCall = { peerName, isVideo ->
-                                            viewModel.verifyMutualFollowForCall(
+                                            viewModel.agoraManager.startCall(
                                                 peerName = peerName,
                                                 isVideo = isVideo,
                                                 peerHandle = session.participantHandle
-                                            ) { target ->
-                                                viewModel.callManager.startCall(
-                                                    peerName = peerName,
-                                                    peerId = target.id,
-                                                    isVideo = isVideo,
-                                                )
-                                                viewModel.navigateTo("call")
-                                            }
+                                            )
+                                            viewModel.navigateTo("call")
                                         }
                                     )
                                 } ?: run {
@@ -258,14 +213,8 @@ class MainActivity : ComponentActivity() {
                                         viewModel = viewModel,
                                         onBack = { viewModel.navigateTo("feed") },
                                         onStartCall = { peerName, isVideo ->
-                                            viewModel.verifyMutualFollowForCall(peerName, isVideo) { target ->
-                                                viewModel.callManager.startCall(
-                                                    peerName = peerName,
-                                                    peerId = target.id,
-                                                    isVideo = isVideo
-                                                )
-                                                viewModel.navigateTo("call")
-                                            }
+                                            viewModel.agoraManager.startCall(peerName = peerName, isVideo = isVideo)
+                                            viewModel.navigateTo("call")
                                         }
                                     )
                                 }
@@ -274,14 +223,8 @@ class MainActivity : ComponentActivity() {
                                 viewModel = viewModel,
                                 onNavigateToSettings = { viewModel.navigateTo("settings") },
                                 onStartAgoraCall = {
-                                    viewModel.verifyMutualFollowForCall("MD Naushad Alam", isVideo = false) { target ->
-                                        viewModel.callManager.startCall(
-                                            peerName = target.fullName,
-                                            peerId = target.id,
-                                            isVideo = false
-                                        )
-                                        viewModel.navigateTo("call")
-                                    }
+                                    viewModel.agoraManager.startCall(peerName = "MD Naushad Alam")
+                                    viewModel.navigateTo("call")
                                 },
                                 onOpenStoryCamera = { viewModel.navigateTo("camera") }
                             )
@@ -298,9 +241,12 @@ class MainActivity : ComponentActivity() {
                                 onBack = { viewModel.navigateTo("profile") }
                             )
                             "auth" -> AuthScreen(
-                                viewModel = viewModel
+                                viewModel = viewModel,
+                                onAuthSuccess = { viewModel.navigateTo("feed") },
+                                authCallbackUri = pendingAuthCallback.value,
+                                onAuthCallbackConsumed = { pendingAuthCallback.value = null }
                             )
-                            "call" -> WebRtcCallScreen(
+                            "call" -> Agora4KCallScreen(
                                 viewModel = viewModel,
                                 onEndCall = { viewModel.navigateTo("feed") }
                             )
@@ -310,8 +256,8 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
-                        // Floating call HUD if a call is active in background
-                        if (callState.isInCall && currentScreen != "call") {
+                        // Floating Agora Call HUD if a call is active in background
+                        if (agoraState.isInCall && currentScreen != "call") {
                             Surface(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
@@ -328,9 +274,8 @@ class MainActivity : ComponentActivity() {
                                 ) {
                                     Icon(Icons.Default.Videocam, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("${callState.engine.name} Call Active", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+                                    Text("4K Call Active", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.Black)
                                 }
-                            }
                             }
                         }
                     }
@@ -339,9 +284,23 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        acceptAuthCallback(intent)
+    }
+
+    private fun acceptAuthCallback(intent: android.content.Intent?) {
+        val uri = intent?.data ?: return
+        if (uri.scheme == "com.example" && uri.host == "auth" && uri.path == "/callback") {
+            pendingAuthCallback.value = uri.toString()
+            viewModel.navigateTo("auth")
+        }
+    }
+
     override fun onDestroy() {
         super.onDestroy()
-        viewModel.adManager.attachActivity(null)
+        viewModel.adMobManager.attachActivity(null)
         viewModel.speechManager.stopListening()
     }
 }
@@ -352,15 +311,15 @@ fun ZentroBottomNavBar(
     onTabSelect: (String) -> Unit
 ) {
     Surface(
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+        color = Color(0xF2080A12), // 4K Cyber/Dark Glassmorphism frosted obsidian
         border = androidx.compose.foundation.BorderStroke(
             1.2.dp,
             Brush.horizontalGradient(
                 listOf(
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
-                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.70f),
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.50f),
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                    Color(0xFF00E5FF).copy(alpha = 0.45f),
+                    Color(0xFFFF2A85).copy(alpha = 0.70f),
+                    Color(0xFF7C4DFF).copy(alpha = 0.50f),
+                    Color(0xFF00E5FF).copy(alpha = 0.45f)
                 )
             )
         ),
@@ -376,61 +335,62 @@ fun ZentroBottomNavBar(
             horizontalArrangement = Arrangement.SpaceAround,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // 1. Home / Feed
+            // 1. Home / Feed (Neon Amber & Gold Cyber Portal)
             NavBarCyberItem(
                 label = "Home",
                 isSelected = currentScreen == "feed",
                 tag = "nav_home",
-                activeColor = MaterialTheme.colorScheme.primary,
-                glowColor = MaterialTheme.colorScheme.secondary,
+                activeColor = Color(0xFFFF9E0B),
+                glowColor = Color(0xFFFFD700),
                 onClick = { onTabSelect("feed") }
             ) { tint, glow ->
                 CyberHomeIcon(isSelected = currentScreen == "feed", tint = tint, glowColor = glow)
             }
 
-            // 2. Search / Explore
+            // 2. Search / Explore (Electric Cyan Magnifying Radar)
             NavBarCyberItem(
                 label = "Search",
                 isSelected = currentScreen == "search",
                 tag = "nav_search",
-                activeColor = MaterialTheme.colorScheme.primary,
-                glowColor = MaterialTheme.colorScheme.secondary,
+                activeColor = Color(0xFF00E5FF),
+                glowColor = Color(0xFF00B0FF),
                 onClick = { onTabSelect("search") }
             ) { tint, glow ->
                 CyberSearchIcon(isSelected = currentScreen == "search", tint = tint, glowColor = glow)
             }
 
-            // 3. Video / Reels
+            // 3. Video / Reels (Emerald Laser & Aqua Cinema Prism)
             NavBarCyberItem(
                 label = "Reels",
                 isSelected = currentScreen == "reels",
                 tag = "nav_reels",
-                activeColor = MaterialTheme.colorScheme.primary,
-                glowColor = MaterialTheme.colorScheme.secondary,
+                activeColor = Color(0xFF00E676),
+                glowColor = Color(0xFF00F0FF),
                 onClick = { onTabSelect("reels") }
             ) { tint, glow ->
                 CyberVideoIcon(isSelected = currentScreen == "reels", tint = tint, glowColor = glow)
             }
 
-            // 4. Chats
+            // 4. Chats (Electric Aqua & Holographic Violet Core)
             NavBarCyberItem(
                 label = "Chats",
                 isSelected = currentScreen == "chats",
                 tag = "nav_chats",
-                activeColor = MaterialTheme.colorScheme.primary,
-                glowColor = MaterialTheme.colorScheme.secondary,
+                badgeCount = 2,
+                activeColor = Color(0xFF7C4DFF),
+                glowColor = Color(0xFFE040FB),
                 onClick = { onTabSelect("chats") }
             ) { tint, glow ->
                 CyberChatIcon(isSelected = currentScreen == "chats", tint = tint, glowColor = glow)
             }
 
-            // 5. Profile
+            // 5. Profile / VIP Admin Crest (Hot Pink & Electric Cyan Biometric Shield)
             NavBarCyberItem(
                 label = "Profile",
                 isSelected = currentScreen == "profile",
                 tag = "nav_profile",
-                activeColor = MaterialTheme.colorScheme.primary,
-                glowColor = MaterialTheme.colorScheme.secondary,
+                activeColor = Color(0xFFFF2A85),
+                glowColor = Color(0xFF00E5FF),
                 onClick = { onTabSelect("profile") }
             ) { tint, glow ->
                 CyberProfileIcon(isSelected = currentScreen == "profile", tint = tint, glowColor = glow)
@@ -450,8 +410,6 @@ private fun NavBarCyberItem(
     onClick: () -> Unit,
     iconContent: @Composable (tint: Color, glowColor: Color) -> Unit
 ) {
-    val scope = rememberCoroutineScope()
-    val clickRipple = remember { Animatable(1f) }
     val scale by animateFloatAsState(
         targetValue = if (isSelected) 1.18f else 1.0f,
         animationSpec = spring(
@@ -477,13 +435,7 @@ private fun NavBarCyberItem(
     Column(
         modifier = Modifier
             .defaultMinSize(minWidth = 54.dp, minHeight = 48.dp)
-            .clickable {
-                scope.launch {
-                    clickRipple.snapTo(0f)
-                    clickRipple.animateTo(1f, animationSpec = tween(560, easing = FastOutSlowInEasing))
-                }
-                onClick()
-            }
+            .clickable { onClick() }
             .testTag(tag),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
@@ -496,44 +448,25 @@ private fun NavBarCyberItem(
             }
         ) {
             Box(
-                modifier = Modifier.size(46.dp),
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        if (isSelected) activeColor.copy(alpha = 0.12f) else Color.Transparent
+                    )
+                    .border(
+                        width = if (isSelected) 1.2.dp else 0.dp,
+                        brush = Brush.radialGradient(
+                            listOf(activeColor.copy(alpha = 0.8f), activeColor.copy(alpha = 0.1f))
+                        ),
+                        shape = RoundedCornerShape(10.dp)
+                    ),
                 contentAlignment = Alignment.Center
             ) {
-                Canvas(modifier = Modifier.matchParentSize()) {
-                    val progress = clickRipple.value
-                    if (progress < 1f) {
-                        drawCircle(
-                            color = activeColor.copy(alpha = (1f - progress) * 0.26f),
-                            radius = size.minDimension * (0.12f + progress * 0.45f)
-                        )
-                        drawCircle(
-                            color = glowColor.copy(alpha = (1f - progress) * 0.14f),
-                            radius = size.minDimension * (0.20f + progress * 0.48f),
-                            style = Stroke(width = 1.5.dp.toPx())
-                        )
-                    }
-                }
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(
-                            if (isSelected) activeColor.copy(alpha = 0.12f) else Color.Transparent
-                        )
-                        .border(
-                            width = if (isSelected) 1.2.dp else 0.dp,
-                            brush = Brush.radialGradient(
-                                listOf(activeColor.copy(alpha = 0.8f), activeColor.copy(alpha = 0.1f))
-                            ),
-                            shape = RoundedCornerShape(10.dp)
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    iconContent(
-                        if (isSelected) activeColor else Color(0xFF8895AD),
-                        glowColor
-                    )
-                }
+                iconContent(
+                    if (isSelected) activeColor else Color(0xFF8895AD),
+                    glowColor
+                )
             }
 
             badgeCount?.let { count ->

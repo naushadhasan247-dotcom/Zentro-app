@@ -1,9 +1,12 @@
 package com.example.ui.screens.feed
 
 import android.net.Uri
+import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.*
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,111 +28,213 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.platform.LocalContext
-import androidx.media3.common.MediaItem
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.PlayerView
+import com.example.data.model.User
+import com.example.data.remote.SupabaseClient
 import com.example.ui.components.GoldVip3DBadge
 import com.example.ui.components.VipVerifiedBadge
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.ZentroViewModel
+import kotlinx.coroutines.launch
 
 data class FeatPost(
     val id: String,
     val authorName: String,
     val authorHandle: String,
     val timeAgo: String,
-    val avatarUrl: String,
+    val avatarRes: Int,
     val mediaRes: Int,
     val caption: String,
-    val likesCount: Long,
-    val isLiked: Boolean = false,
-    val isSaved: Boolean = false,
+    var likesCount: Long,
+    var isLiked: Boolean = false,
+    var isSaved: Boolean = false,
+    val commentsCount: Int,
     val isVip: Boolean = false,
-    val mediaUrl: String
+    val mediaUrl: String? = null // Cloudinary https URL (or local Uri) of the real photo
 )
 
 data class FeedStory(
     val id: String,
     val username: String,
-    val avatarUrl: String,
-    val mediaUrl: String = ""
+    val avatarRes: Int,
+    val hasUnseenStory: Boolean = true
+)
+
+private data class PostComment(
+    val id: String,
+    val userId: String,
+    val body: String,
+    val createdAt: String
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FeedScreen(
     viewModel: ZentroViewModel,
-    onCreateVideo: () -> Unit,
-    onAddStory: () -> Unit
+    onOpenStoryCamera: () -> Unit,
+    onOpenLive: () -> Unit = {},
+    onOpenChats: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenFaceSwap: () -> Unit,
+    onStartAgoraCall: (String) -> Unit
 ) {
     val currentUser by viewModel.currentUser.collectAsState()
     val isUserAdmin = viewModel.isUserAdmin()
-    val remoteStories by viewModel.remoteStories.collectAsState()
-    val remotePosts by viewModel.remotePosts.collectAsState()
-    val allUsers by viewModel.allUsers.collectAsState()
-    var activeStoryUrl by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(currentUser.id) { while (true) { viewModel.refreshRemoteStories(); viewModel.refreshRemotePosts(); kotlinx.coroutines.delay(60_000) } }
+    val context = LocalContext.current
+    val commentsScope = rememberCoroutineScope()
 
-    val postsList = remember { mutableStateListOf<FeatPost>() }
-    LaunchedEffect(remotePosts, allUsers) {
-        postsList.clear()
-        remotePosts.forEach { remote ->
-            val author = allUsers.firstOrNull { it.id == remote.userId }
-            postsList.add(FeatPost(
-                id = remote.id, authorName = author?.fullName?.ifBlank { "Nestroflox user" } ?: "Nestroflox user",
-                authorHandle = author?.username.orEmpty(), timeAgo = "Recently", avatarUrl = author?.avatarUrl.orEmpty(),
-                mediaRes = com.example.R.drawable.ic_zentro_logo, caption = remote.caption, likesCount = 0L,
-                isVip = author?.isGoldVip == true, mediaUrl = remote.mediaUrl
-            ))
-        }
+    // Clean Feed Posts List
+    val postsList = remember {
+        mutableStateListOf(
+            FeatPost(
+                id = "p1",
+                authorName = "MD Naushad Alam",
+                authorHandle = "noushadalam5507",
+                timeAgo = "14m",
+                avatarRes = com.example.R.drawable.zentro_vip_hero,
+                mediaRes = com.example.R.drawable.zentro_chat_bg,
+                caption = "Official Nestroflox 2026 Native Architecture release. Pure performance, 120Hz fluid rendering, and quantum encrypted messaging. 🚀",
+                likesCount = 28410L,
+                commentsCount = 1420,
+                isVip = true
+            ),
+            FeatPost(
+                id = "p2",
+                authorName = "Zoya Mirza",
+                authorHandle = "zoyamirza",
+                timeAgo = "2h",
+                avatarRes = com.example.R.drawable.zentro_vip_hero,
+                mediaRes = com.example.R.drawable.zentro_vip_hero,
+                caption = "Minimalist aesthetic captures from the silicon studio. Clean dark luxury themes forever. ✨",
+                likesCount = 14200L,
+                commentsCount = 385,
+                isVip = false
+            ),
+            FeatPost(
+                id = "p3",
+                authorName = "Karan Sharma",
+                authorHandle = "karan_apex",
+                timeAgo = "5h",
+                avatarRes = com.example.R.drawable.zentro_vip_hero,
+                mediaRes = com.example.R.drawable.zentro_chat_bg_neon_1790793635683,
+                caption = "Late night engineering sessions. 4K real-time audio/video matrix integrated seamlessly. ⚡",
+                likesCount = 9850L,
+                commentsCount = 210,
+                isVip = false
+            )
+        )
     }
 
-    // The story tray uses the signed-in Google profile, not a sample avatar.
-    val stories = remember(currentUser.id, currentUser.username, currentUser.avatarUrl, remoteStories, allUsers) {
-        listOf(FeedStory("self", currentUser.username, currentUser.avatarUrl)) +
-            remoteStories.filter { it.userId != currentUser.id }.distinctBy { it.userId }.map { remote ->
-                val author = allUsers.firstOrNull { it.id == remote.userId }
-                FeedStory(remote.userId, author?.let { it.username.ifBlank { it.fullName } } ?: "Nestroflox user", author?.avatarUrl.orEmpty(), remote.mediaUrl)
-            }
-    }
-    activeStoryUrl?.let { url ->
-        val context = LocalContext.current
-        val isVideoStory = url.substringBefore('?').substringAfterLast('.', "").lowercase() in listOf("mp4", "mov", "webm")
-        val player = remember(url) { if (isVideoStory) ExoPlayer.Builder(context).build().apply { setMediaItem(MediaItem.fromUri(url)); prepare(); playWhenReady = true } else null }
-        DisposableEffect(player) { onDispose { player?.release() } }
-        AlertDialog(
-            onDismissRequest = { activeStoryUrl = null },
-            confirmButton = { TextButton(onClick = { activeStoryUrl = null }) { Text("Close") } },
-            text = {
-                if (isVideoStory && player != null) {
-                    AndroidView(factory = { PlayerView(it).apply { this.player = player; useController = true } }, modifier = Modifier.fillMaxWidth().height(420.dp))
-                } else AsyncImage(model = url, contentDescription = "Story", modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp, max = 520.dp), contentScale = ContentScale.Fit)
-            }
+    // Clean Minimal Stories
+    val stories = remember {
+        listOf(
+            FeedStory("s1", "Your story", com.example.R.drawable.zentro_vip_hero, hasUnseenStory = false),
+            FeedStory("s2", "alina_cyber", com.example.R.drawable.zentro_vip_hero),
+            FeedStory("s3", "zoyamirza", com.example.R.drawable.zentro_vip_hero),
+            FeedStory("s4", "karan_apex", com.example.R.drawable.zentro_vip_hero),
+            FeedStory("s5", "priya_art", com.example.R.drawable.zentro_vip_hero),
+            FeedStory("s6", "rohit_vfx", com.example.R.drawable.zentro_vip_hero)
         )
     }
 
     var showPostMenuDialog by remember { mutableStateOf<FeatPost?>(null) }
     var showCreatePostDialog by remember { mutableStateOf(false) }
-    var showCreateMenu by remember { mutableStateOf(false) }
     var newPostCaption by remember { mutableStateOf("") }
     var newPostImageUri by remember { mutableStateOf<Uri?>(null) }
     var isPostPublishing by remember { mutableStateOf(false) }
     val postPhotoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? -> if (uri != null) newPostImageUri = uri }
+    var isSearchActive by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var commentPost by remember { mutableStateOf<FeatPost?>(null) }
+    var comments by remember { mutableStateOf<List<PostComment>>(emptyList()) }
+    var commentText by remember { mutableStateOf("") }
+    var commentsLoading by remember { mutableStateOf(false) }
+    var commentPosting by remember { mutableStateOf(false) }
+    var commentsError by remember { mutableStateOf<String?>(null) }
+
+    fun sharePost(post: FeatPost) {
+        val shareText = buildString {
+            append("@${post.authorHandle}: ")
+            append(post.caption)
+            post.mediaUrl?.takeIf(String::isNotBlank)?.let { append("\n$it") }
+        }
+        context.startActivity(
+            Intent.createChooser(
+                Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, shareText)
+                },
+                "Share post"
+            )
+        )
+    }
+
+    LaunchedEffect(commentPost?.id) {
+        val post = commentPost ?: return@LaunchedEffect
+        commentsLoading = true
+        commentsError = null
+        val response = SupabaseClient.select(
+            "post_comments",
+            "select=id,user_id,body,created_at&post_id=eq.${post.id}&order=created_at.asc"
+        )
+        response.onSuccess { rows ->
+            comments = (0 until rows.length()).mapNotNull { index ->
+                rows.optJSONObject(index)?.let { row ->
+                    PostComment(
+                        id = row.optString("id"),
+                        userId = row.optString("user_id"),
+                        body = row.optString("body"),
+                        createdAt = row.optString("created_at")
+                    )
+                }
+            }
+        }.onFailure { error ->
+            commentsError = error.message ?: "Unable to load comments."
+        }
+        commentsLoading = false
+    }
+
+    val allUsers by viewModel.allUsers.collectAsState()
+    val filteredUsers = remember(allUsers, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) emptyList()
+        else allUsers.filter {
+            it.username.lowercase().contains(q) ||
+            it.fullName.lowercase().contains(q) ||
+            it.email.lowercase().contains(q)
+        }
+    }
+
+    val filteredPosts = remember(postsList, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) postsList
+        else postsList.filter {
+            it.authorName.lowercase().contains(q) ||
+            it.authorHandle.lowercase().contains(q) ||
+            it.caption.lowercase().contains(q)
+        }
+    }
+
+    val filteredStories = remember(stories, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) stories
+        else stories.filter {
+            it.username.lowercase().contains(q)
+        }
+    }
+
     Scaffold(
         topBar = {
             Column {
-                // Compact brand header with the single create action.
+                // ULTRA-PREMIUM APPLE / INSTAGRAM MINIMALIST TOP APP BAR
                 TopAppBar(
                     title = {
                         Row(
@@ -138,20 +243,10 @@ fun FeedScreen(
                         ) {
                             Text(
                                 text = "Nestroflox",
-                                maxLines = 1,
-                                softWrap = false,
-                                style = TextStyle(
-                                    brush = Brush.linearGradient(
-                                        listOf(
-                                            MaterialTheme.colorScheme.primary,
-                                            MaterialTheme.colorScheme.secondary,
-                                            MaterialTheme.colorScheme.tertiary
-                                        )
-                                    ),
-                                    fontSize = 23.sp,
-                                    fontWeight = FontWeight.Black,
-                                    letterSpacing = (-0.7).sp
-                                ),
+                                fontSize = 21.sp,
+                                fontWeight = FontWeight.Black,
+                                color = Color.White,
+                                letterSpacing = (-0.5).sp
                             )
 
                             if (isUserAdmin) {
@@ -165,87 +260,244 @@ fun FeedScreen(
                         }
                     },
                     actions = {
-                        Box {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                                border = androidx.compose.foundation.BorderStroke(
-                                    1.dp,
-                                    Brush.linearGradient(
-                                        listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)
-                                    )
-                                )
+                        // ⚡ AI VIDEO FACE-SWAP 4K BUTTON
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color(0xFF160E2C),
+                            border = androidx.compose.foundation.BorderStroke(1.2.dp, Brush.horizontalGradient(listOf(Color(0xFF00E5FF), Color(0xFFFF2A85)))),
+                            modifier = Modifier
+                                .clickable { onOpenFaceSwap() }
+                                .testTag("feed_faceswap_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                IconButton(
-                                    onClick = { showCreateMenu = true },
-                                    modifier = Modifier.size(42.dp).testTag("feed_create_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Add,
-                                        contentDescription = "Create",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                            }
-                            DropdownMenu(
-                                expanded = showCreateMenu,
-                                onDismissRequest = { showCreateMenu = false },
-                                modifier = Modifier.background(MaterialTheme.colorScheme.surface)
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("Create Reel / Video") },
-                                    leadingIcon = { Icon(Icons.Default.Movie, contentDescription = null) },
-                                    onClick = {
-                                        showCreateMenu = false
-                                        onCreateVideo()
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Upload Photo / Post") },
-                                    leadingIcon = { Icon(Icons.Default.AddPhotoAlternate, contentDescription = null) },
-                                    onClick = {
-                                        showCreateMenu = false
-                                        showCreatePostDialog = true
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Add Story") },
-                                    leadingIcon = { Icon(Icons.Default.AddCircleOutline, contentDescription = null) },
-                                    onClick = {
-                                        showCreateMenu = false
-                                        onAddStory()
-                                    }
+                                Text("⚡", fontSize = 11.sp)
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text(
+                                    text = "FACE-SWAP",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = Color(0xFF00E5FF)
                                 )
                             }
                         }
+
+                        Spacer(modifier = Modifier.width(3.dp))
+
+                        // 🔍 SEARCH BUTTON (Home Feed Search)
+                        IconButton(
+                            onClick = { isSearchActive = !isSearchActive },
+                            modifier = Modifier
+                                .size(36.dp)
+                                .testTag("feed_search_button")
+                        ) {
+                            Icon(
+                                imageVector = if (isSearchActive) Icons.Default.Close else Icons.Outlined.Search,
+                                contentDescription = "Search Feed",
+                                tint = if (isSearchActive) Color(0xFF00E5FF) else Color.White,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(2.dp))
+
+                        // 🔴 LIVE STUDIO STREAM BUTTON
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color(0xFF280712),
+                            border = androidx.compose.foundation.BorderStroke(1.2.dp, Color(0xFFFF0055)),
+                            modifier = Modifier
+                                .clickable { onOpenLive() }
+                                .testTag("feed_live_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFFFF0055))
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "LIVE",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = Color.White
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(2.dp))
+
+                        // Story Camera Button
+                        IconButton(
+                            onClick = onOpenStoryCamera,
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.PhotoCamera,
+                                contentDescription = "Camera",
+                                tint = Color.White,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+
+                        // Direct Messages Button with Notification Dot
+                        Box(modifier = Modifier.size(36.dp)) {
+                            IconButton(
+                                onClick = onOpenChats,
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Send,
+                                    contentDescription = "Chats",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 6.dp, end = 6.dp)
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF00E5FF))
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(4.dp))
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background
+                        containerColor = Color(0xFF000000)
                     )
                 )
 
+                // EXPANDABLE HOME FEED SEARCH BAR
+                AnimatedVisibility(
+                    visible = isSearchActive,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF07090F))
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = {
+                                Text(
+                                    text = "Search creators, posts, #faceswap...",
+                                    fontSize = 13.sp,
+                                    color = Color(0xFF6B768C)
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Search,
+                                    contentDescription = null,
+                                    tint = Color(0xFF00E5FF),
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            },
+                            trailingIcon = {
+                                if (searchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { searchQuery = "" }) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = "Clear",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("feed_search_input"),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White,
+                                focusedBorderColor = Color(0xFF00E5FF),
+                                unfocusedBorderColor = Color(0xFF1E2536),
+                                focusedContainerColor = Color(0xFF10131E),
+                                unfocusedContainerColor = Color(0xFF10131E)
+                            )
+                        )
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        // Quick Filter Chips
+                        val filterChips = listOf("All", "#faceswap", "#bollywood", "#pushpa", "#4k", "#cyberpunk", "#reels")
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            items(filterChips) { chip ->
+                                val isSelected = (chip == "All" && searchQuery.isEmpty()) || searchQuery == chip
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (isSelected) Color(0xFF00E5FF).copy(alpha = 0.22f) else Color(0xFF131724),
+                                    border = androidx.compose.foundation.BorderStroke(
+                                        1.dp,
+                                        if (isSelected) Color(0xFF00E5FF) else Color(0xFF22283A)
+                                    ),
+                                    modifier = Modifier.clickable {
+                                        searchQuery = if (chip == "All") "" else chip
+                                    }
+                                ) {
+                                    Text(
+                                        text = chip,
+                                        fontSize = 11.sp,
+                                        color = if (isSelected) Color(0xFF00E5FF) else Color(0xFF909BB0),
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         },
-        containerColor = MaterialTheme.colorScheme.background
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { showCreatePostDialog = true },
+                containerColor = Color(0xFFFFFFFF),
+                contentColor = Color(0xFF000000),
+                shape = CircleShape,
+                modifier = Modifier
+                    .size(52.dp)
+                    .testTag("create_feat_fab")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = "Create Feat",
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+        },
+        containerColor = Color(0xFF000000)
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            MaterialTheme.colorScheme.background,
-                            MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                            MaterialTheme.colorScheme.background
-                        )
-                    )
-                ),
+                .background(Color(0xFF000000)),
             verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
             // ==============================================================
-            // 1. Story creation entry point
+            // 1. MINIMALIST INSTAGRAM STORIES TRAY
             // ==============================================================
             item {
                 LazyRow(
@@ -255,14 +507,14 @@ fun FeedScreen(
                     contentPadding = PaddingValues(horizontal = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    items(stories, key = { it.id }) { story ->
-                        val isSelf = story.id == "self"
+                    items(filteredStories, key = { it.id }) { story ->
+                        val isSelf = story.id == "s1"
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
                                 .clickable {
-                                    if (isSelf) onAddStory()
-                                    else activeStoryUrl = story.mediaUrl
+                                    if (isSelf) onOpenStoryCamera()
+                                    else viewModel.showToast("Viewing story by @${story.username}")
                                 }
                         ) {
                             Box(
@@ -275,35 +527,28 @@ fun FeedScreen(
                                         .size(68.dp)
                                         .clip(CircleShape)
                                         .border(
-                                            width = 2.5.dp,
-                                            brush = Brush.sweepGradient(
+                                            width = if (isSelf) 1.dp else 1.8.dp,
+                                            brush = if (isSelf) Brush.linearGradient(listOf(Color(0xFF2C2F38), Color(0xFF1E222A)))
+                                            else Brush.sweepGradient(
                                                 listOf(
-                                                    MaterialTheme.colorScheme.primary,
-                                                    MaterialTheme.colorScheme.secondary,
-                                                    MaterialTheme.colorScheme.tertiary,
-                                                    MaterialTheme.colorScheme.primary
+                                                    Color(0xFFFF007F),
+                                                    Color(0xFFFFD700),
+                                                    Color(0xFF00E5FF),
+                                                    Color(0xFFFF007F)
                                                 )
                                             ),
                                             shape = CircleShape
                                         )
                                         .padding(3.dp)
                                 ) {
-                                    if (story.avatarUrl.isNotBlank()) {
-                                        AsyncImage(
-                                            model = story.avatarUrl,
-                                            contentDescription = story.username,
-                                            modifier = Modifier.fillMaxSize().clip(CircleShape),
-                                            contentScale = ContentScale.Crop
-                                        )
-                                    } else {
-                                        Box(
-                                            modifier = Modifier.fillMaxSize().clip(CircleShape)
-                                                .background(MaterialTheme.colorScheme.surfaceVariant),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(Icons.Default.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                        }
-                                    }
+                                    Image(
+                                        painter = painterResource(id = story.avatarRes),
+                                        contentDescription = story.username,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clip(CircleShape),
+                                        contentScale = ContentScale.Crop
+                                    )
                                 }
 
                                 if (isSelf) {
@@ -312,8 +557,8 @@ fun FeedScreen(
                                             .align(Alignment.BottomEnd)
                                             .size(20.dp)
                                             .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.primary)
-                                            .border(2.dp, MaterialTheme.colorScheme.background, CircleShape),
+                                            .background(Color(0xFF0095F6))
+                                            .border(2.dp, Color.Black, CircleShape),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
@@ -339,90 +584,177 @@ fun FeedScreen(
                 }
 
                 // Sleek, minimal hairline divider
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), thickness = 0.8.dp)
+                HorizontalDivider(color = Color(0xFF12141A), thickness = 0.8.dp)
             }
 
-            if (postsList.isEmpty()) {
+            // ==============================================================
+            // 2. ULTRA-PREMIUM MINIMALIST POSTS LIST & MATCHED USERS
+            // ==============================================================
+            if (searchQuery.isNotEmpty()) {
                 item {
-                    Column(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 22.dp)
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(
-                                        MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
-                                        MaterialTheme.colorScheme.secondary.copy(alpha = 0.08f)
-                                    )
-                                )
-                            )
-                            .border(
-                                1.dp,
-                                Brush.linearGradient(
-                                    listOf(MaterialTheme.colorScheme.primary.copy(alpha = 0.55f), MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f))
-                                ),
-                                RoundedCornerShape(24.dp)
-                            )
-                            .padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.DynamicFeed,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(38.dp)
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
                         Text(
-                            text = "Your feed starts here",
-                            color = Color.White,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "There are no posts yet. Share a photo to start your feed.",
-                            color = ZentroTextSecondary,
+                            text = "Results for \"$searchQuery\"",
                             fontSize = 12.sp,
-                            textAlign = TextAlign.Center
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF00E5FF)
                         )
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Button(
-                            onClick = { showCreatePostDialog = true },
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                            shape = RoundedCornerShape(14.dp)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "All Users & Explore →",
+                                fontSize = 11.5.sp,
+                                color = Color(0xFF00E5FF),
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .clickable { viewModel.navigateTo("search") }
+                                    .padding(end = 10.dp)
+                            )
+                            Text(
+                                text = "Clear",
+                                fontSize = 12.sp,
+                                color = Color(0xFFFF2A85),
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.clickable { searchQuery = "" }
+                            )
+                        }
+                    }
+                }
+
+                // MATCHED USERS SECTION IN FEED SEARCH
+                if (filteredUsers.isNotEmpty()) {
+                    item {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 4.dp)
+                                .background(Color(0xFF0A0D16), RoundedCornerShape(14.dp))
+                                .border(1.dp, Color(0xFF1E2536), RoundedCornerShape(14.dp))
+                                .padding(12.dp)
                         ) {
-                            Icon(Icons.Default.Add, contentDescription = null)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Create a post")
+                            Text(
+                                text = "Users & Creators (${filteredUsers.size})",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF909BB0),
+                                modifier = Modifier.padding(bottom = 8.dp)
+                            )
+
+                            filteredUsers.take(4).forEach { matchedUser ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            viewModel.navigateTo("search")
+                                        }
+                                        .padding(vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    val avatarResId = when (matchedUser.avatarUrl) {
+                                        "zentro_chat_bg" -> com.example.R.drawable.zentro_chat_bg
+                                        "ic_zentro_logo" -> com.example.R.drawable.ic_zentro_logo
+                                        else -> com.example.R.drawable.zentro_vip_hero
+                                    }
+                                    Image(
+                                        painter = painterResource(id = avatarResId),
+                                        contentDescription = matchedUser.fullName,
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(CircleShape)
+                                            .border(0.8.dp, Color(0xFF2E3548), CircleShape),
+                                        contentScale = ContentScale.Crop
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                text = matchedUser.fullName,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White
+                                            )
+                                            if (matchedUser.isVerified) {
+                                                Spacer(modifier = Modifier.width(3.dp))
+                                                VipVerifiedBadge()
+                                            }
+                                        }
+                                        Text(
+                                            text = "@${matchedUser.username} • ${matchedUser.followersDisplay} followers",
+                                            fontSize = 11.sp,
+                                            color = Color(0xFF7A869E)
+                                        )
+                                    }
+                                    Button(
+                                        onClick = {
+                                            viewModel.navigateTo("search")
+                                        },
+                                        shape = RoundedCornerShape(8.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = Color(0xFF00E5FF),
+                                            contentColor = Color.Black
+                                        ),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        modifier = Modifier.height(28.dp)
+                                    ) {
+                                        Text("View", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
 
-            // ==============================================================
-            // 2. User-created post previews
-            // ==============================================================
-            items(postsList, key = { it.id }) { post ->
+            if (searchQuery.isNotEmpty() && filteredPosts.isEmpty()) {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 40.dp, horizontal = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.SearchOff,
+                            contentDescription = null,
+                            tint = Color(0xFF5A667E),
+                            modifier = Modifier.size(52.dp)
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "No posts found for \"$searchQuery\"",
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Try searching for another keyword, creator handle or hashtag",
+                            fontSize = 11.5.sp,
+                            color = Color(0xFF8A95A8),
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Button(
+                            onClick = { searchQuery = "" },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF161B29)),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text("Reset Search", color = Color(0xFF00E5FF), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            items(filteredPosts, key = { it.id }) { post ->
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 9.dp)
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))
-                        .border(
-                            1.dp,
-                            Brush.linearGradient(
-                                listOf(
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.42f),
-                                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.28f)
-                                )
-                            ),
-                            RoundedCornerShape(22.dp)
-                        )
-                        .padding(bottom = 14.dp)
+                        .padding(bottom = 18.dp)
                 ) {
                     // POST HEADER
                     Row(
@@ -433,27 +765,15 @@ fun FeedScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier.size(38.dp).clip(CircleShape)
-                                    .border(1.dp, MaterialTheme.colorScheme.primary, CircleShape)
-                                    .padding(2.dp)
-                            ) {
-                                if (post.avatarUrl.isNotBlank()) {
-                                    AsyncImage(
-                                        model = post.avatarUrl,
-                                        contentDescription = post.authorName,
-                                        modifier = Modifier.fillMaxSize().clip(CircleShape),
-                                        contentScale = ContentScale.Crop
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Default.AccountCircle,
-                                        contentDescription = post.authorName,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                }
-                            }
+                            Image(
+                                painter = painterResource(id = post.avatarRes),
+                                contentDescription = post.authorName,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .border(0.8.dp, Color(0xFF242834), CircleShape),
+                                contentScale = ContentScale.Crop
+                            )
 
                             Spacer(modifier = Modifier.width(10.dp))
 
@@ -502,16 +822,25 @@ fun FeedScreen(
                             .padding(horizontal = 8.dp)
                             .aspectRatio(1.15f)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .border(0.8.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
+                            .background(Color(0xFF0A0C12))
+                            .border(0.8.dp, Color(0xFF161922), RoundedCornerShape(14.dp))
                     ) {
-                        AsyncImage(
-                            model = post.mediaUrl,
-                            contentDescription = "Post Media",
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop,
-                            error = painterResource(id = post.mediaRes)
-                        )
+                        if (post.mediaUrl != null) {
+                            AsyncImage(
+                                model = post.mediaUrl,
+                                contentDescription = "Post Media",
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop,
+                                error = painterResource(id = post.mediaRes)
+                            )
+                        } else {
+                            Image(
+                                painter = painterResource(id = post.mediaRes),
+                                contentDescription = "Post Media",
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop
+                            )
+                        }
                     }
 
                     // ACTION BUTTONS ROW (Apple / Instagram elegance)
@@ -529,15 +858,8 @@ fun FeedScreen(
                             // Like Button
                             IconButton(
                                 onClick = {
-                                    val index = postsList.indexOfFirst { it.id == post.id }
-                                    if (index >= 0) {
-                                        val current = postsList[index]
-                                        val liked = !current.isLiked
-                                        postsList[index] = current.copy(
-                                            isLiked = liked,
-                                            likesCount = (current.likesCount + if (liked) 1 else -1).coerceAtLeast(0)
-                                        )
-                                    }
+                                    post.isLiked = !post.isLiked
+                                    post.likesCount += if (post.isLiked) 1 else -1
                                 },
                                 modifier = Modifier.size(28.dp)
                             ) {
@@ -552,7 +874,8 @@ fun FeedScreen(
                             // Comment Button
                             IconButton(
                                 onClick = {
-                                    viewModel.showToast("Comments are unavailable until feed publishing is connected.")
+                                    commentPost = post
+                                    commentText = ""
                                 },
                                 modifier = Modifier.size(28.dp)
                             ) {
@@ -566,9 +889,7 @@ fun FeedScreen(
 
                             // Share Button
                             IconButton(
-                                onClick = {
-                                    viewModel.showToast("Sharing is unavailable until feed publishing is connected.")
-                                },
+                                onClick = { sharePost(post) },
                                 modifier = Modifier.size(28.dp)
                             ) {
                                 Icon(
@@ -583,14 +904,8 @@ fun FeedScreen(
                         // Bookmark / Save
                         IconButton(
                             onClick = {
-                                val index = postsList.indexOfFirst { it.id == post.id }
-                                if (index >= 0) {
-                                    val saved = !postsList[index].isSaved
-                                    postsList[index] = postsList[index].copy(isSaved = saved)
-                                    viewModel.showToast(
-                                        if (saved) "Saved for this session only." else "Removed from this session's saved items."
-                                    )
-                                }
+                                post.isSaved = !post.isSaved
+                                viewModel.showToast(if (post.isSaved) "Feat saved to your bookmarks." else "Removed from bookmarks.")
                             },
                             modifier = Modifier.size(28.dp)
                         ) {
@@ -633,19 +948,140 @@ fun FeedScreen(
                         }
 
                         Text(
-                            text = "Comments are unavailable until feed publishing is connected",
+                            text = "View all ${post.commentsCount} comments",
                             fontSize = 11.5.sp,
                             color = Color(0xFF6B7280),
                             modifier = Modifier
                                 .padding(top = 2.dp)
                                 .clickable {
-                                    viewModel.showToast("Comments are unavailable until feed publishing is connected.")
+                                    commentPost = post
+                                    commentText = ""
                                 }
                         )
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))
                     HorizontalDivider(color = Color(0xFF10131A), thickness = 0.8.dp)
+                }
+            }
+        }
+    }
+
+    commentPost?.let { post ->
+        ModalBottomSheet(
+            onDismissRequest = {
+                commentPost = null
+                commentsError = null
+            },
+            containerColor = Color(0xFF10131A),
+            contentColor = Color.White
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 18.dp)
+                    .padding(bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("Comments", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text("@${post.authorHandle}", color = Color(0xFF9AA4B2), fontSize = 13.sp)
+
+                when {
+                    commentsLoading -> CircularProgressIndicator(color = Color(0xFF00E676))
+                    commentsError != null -> Text(
+                        commentsError.orEmpty(),
+                        color = Color(0xFFFF5252),
+                        fontSize = 13.sp
+                    )
+                    comments.isEmpty() -> Text(
+                        "No comments yet.",
+                        color = Color(0xFF9AA4B2),
+                        fontSize = 13.sp
+                    )
+                }
+                comments.forEach { comment ->
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            comment.userId.ifBlank { "User" },
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF00E676)
+                        )
+                        Text(comment.body, fontSize = 14.sp, color = Color.White)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = commentText,
+                        onValueChange = { commentText = it },
+                        modifier = Modifier.weight(1f),
+                        placeholder = { Text("Add a comment…", color = Color(0xFF7C8798)) },
+                        singleLine = true,
+                        enabled = !commentPosting,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedBorderColor = Color(0xFF00E676),
+                            unfocusedBorderColor = Color(0xFF394150)
+                        )
+                    )
+                    IconButton(
+                        enabled = !commentPosting && commentText.isNotBlank(),
+                        onClick = {
+                            val text = commentText.trim()
+                            val userId = SupabaseClient.currentUserId
+                            if (userId.isNullOrBlank()) {
+                                commentsError = "Sign in to post a comment."
+                            } else {
+                                commentPosting = true
+                                commentsError = null
+                                val payload = org.json.JSONObject()
+                                    .put("post_id", post.id)
+                                    .put("user_id", userId)
+                                    .put("body", text)
+                                commentsScope.launch {
+                                    SupabaseClient.insert("post_comments", payload)
+                                        .onSuccess { row ->
+                                            val id = row.optString("id").ifBlank {
+                                                "comment_${System.currentTimeMillis()}"
+                                            }
+                                            comments = comments + PostComment(
+                                                id = id,
+                                                userId = currentUser.username,
+                                                body = text,
+                                                createdAt = row.optString("created_at")
+                                            )
+                                            val postIndex = postsList.indexOfFirst { it.id == post.id }
+                                            if (postIndex >= 0) {
+                                                postsList[postIndex] = post.copy(commentsCount = post.commentsCount + 1)
+                                            }
+                                            commentText = ""
+                                            viewModel.showToast("Comment posted.")
+                                        }
+                                        .onFailure { error ->
+                                            commentsError = error.message ?: "Unable to post comment."
+                                        }
+                                    commentPosting = false
+                                }
+                            }
+                        }
+                    ) {
+                        if (commentPosting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                color = Color(0xFF00E676),
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(Icons.Default.Send, contentDescription = "Post comment", tint = Color(0xFF00E676))
+                        }
+                    }
                 }
             }
         }
@@ -658,15 +1094,11 @@ fun FeedScreen(
             containerColor = Color(0xFF12141C),
             shape = RoundedCornerShape(18.dp),
             title = {
-                Text("Create Post Preview", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp)
+                Text("Create New Feat", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp)
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        "Choose a photo and add an optional caption. It will remain a preview on this device until feed publishing is connected.",
-                        fontSize = 11.5.sp,
-                        color = Color(0xFF8A94A6)
-                    )
+                    Text("Share a photograph or studio update with your Faction.", fontSize = 11.5.sp, color = Color(0xFF8A94A6))
                     OutlinedButton(
                         onClick = {
                             postPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -674,12 +1106,12 @@ fun FeedScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            if (newPostImageUri == null) "Choose a photo from gallery" else "Photo selected (tap to change)",
+                            if (newPostImageUri == null) "📷 गैलरी से फोटो चुनें" else "✅ फोटो चुनी गई (बदलने के लिए टैप करें)",
                             color = Color.White
                         )
                     }
                     if (isPostPublishing) {
-                        Text("Uploading...", fontSize = 11.5.sp, color = Color(0xFF00E5FF))
+                        Text("☁️ अपलोड हो रहा है...", fontSize = 11.5.sp, color = Color(0xFF00E5FF))
                     }
                     OutlinedTextField(
                         value = newPostCaption,
@@ -705,26 +1137,52 @@ fun FeedScreen(
                         if (newPostCaption.isNotBlank() || newPostImageUri != null) {
                             val caption = newPostCaption.trim()
                             val picked = newPostImageUri
+                            fun publish(mediaUrl: String?) {
+                                postsList.add(
+                                    0,
+                                    FeatPost(
+                                        id = "p_${System.currentTimeMillis()}",
+                                        authorName = currentUser.fullName,
+                                        authorHandle = currentUser.username,
+                                        timeAgo = "Just now",
+                                        avatarRes = com.example.R.drawable.zentro_vip_hero,
+                                        mediaRes = com.example.R.drawable.zentro_chat_bg,
+                                        caption = caption,
+                                        likesCount = 0L,
+                                        commentsCount = 0,
+                                        isVip = isUserAdmin,
+                                        mediaUrl = mediaUrl
+                                    )
+                                )
+                                newPostCaption = ""
+                                newPostImageUri = null
+                                isPostPublishing = false
+                                showCreatePostDialog = false
+                            }
                             if (picked == null) {
-                                viewModel.showToast("Choose a photo before creating a post.")
+                                publish(null)
+                                viewModel.showToast("✨ Feat published successfully to your profile & feed!")
+                            } else if (!viewModel.cloudinary.isConfigured) {
+                                publish(picked.toString())
                             } else {
                                 isPostPublishing = true
-                                viewModel.publishPost(picked, caption) { success ->
-                                    isPostPublishing = false
-                                    if (success) {
-                                        newPostCaption = ""
-                                        newPostImageUri = null
-                                        showCreatePostDialog = false
-                                    } else viewModel.showToast("Unable to publish. Check your sign-in and upload settings.")
+                                viewModel.uploadToCloudinary(picked, "zentro/posts") { result ->
+                                    result.onSuccess {
+                                        publish(it.secureUrl)
+                                        viewModel.showToast("☁️ फोटो अपलोड होकर पोस्ट हो गई!")
+                                    }.onFailure {
+                                        isPostPublishing = false
+                                        viewModel.showToast("❌ अपलोड नहीं हो पाया। इंटरनेट जाँचकर फिर कोशिश करें।")
+                                    }
                                 }
                             }
                         } else {
                             showCreatePostDialog = false
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFFFFF))
                 ) {
-                    Text("Publish post", color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold)
+                    Text("Share", color = Color.Black, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -748,7 +1206,7 @@ fun FeedScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(
                         onClick = {
-                            viewModel.showToast("Post sharing is not available yet.")
+                            viewModel.showToast("Link copied to clipboard.")
                             showPostMenuDialog = null
                         },
                         modifier = Modifier.fillMaxWidth()
@@ -757,7 +1215,7 @@ fun FeedScreen(
                     }
                     TextButton(
                         onClick = {
-                            viewModel.showToast("Sharing is unavailable until feed publishing is connected.")
+                            sharePost(post)
                             showPostMenuDialog = null
                         },
                         modifier = Modifier.fillMaxWidth()

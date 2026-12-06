@@ -27,6 +27,7 @@ data class AccountSettingsState(
     // How Others Interact With You
     val allowMessageRequestsFromEveryone: Boolean = true,
     val tagMentionsPolicy: String = "Everyone",
+    val hideLikesAndViewCounts: Boolean = false,
     val commentFilterOffensive: Boolean = true,
     val hiddenWordsCustomKeywords: List<String> = listOf("spam", "fake", "scam"),
     val limitInteractionsEnabled: Boolean = false,

@@ -84,10 +84,38 @@ create table if not exists public.chat_typing (
   primary key (conversation_id, user_id)
 );
 
+create table if not exists public.post_comments (
+  id uuid primary key default gen_random_uuid(),
+  post_id text not null,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  body text not null check (length(trim(body)) between 1 and 2000),
+  created_at timestamptz not null default now()
+);
+create index if not exists post_comments_post_created_idx
+  on public.post_comments(post_id, created_at);
+
+create table if not exists public.user_settings (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  settings jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+
 alter table public.chat_conversations enable row level security;
 alter table public.chat_members enable row level security;
 alter table public.chat_messages enable row level security;
 alter table public.chat_typing enable row level security;
+alter table public.post_comments enable row level security;
+alter table public.user_settings enable row level security;
+
+drop policy if exists "public read post comments" on public.post_comments;
+create policy "public read post comments" on public.post_comments
+  for select to anon, authenticated using (true);
+drop policy if exists "authenticated users add own comments" on public.post_comments;
+create policy "authenticated users add own comments" on public.post_comments
+  for insert to authenticated with check (user_id = auth.uid());
+drop policy if exists "users manage own settings" on public.user_settings;
+create policy "users manage own settings" on public.user_settings
+  for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
 
 -- SECURITY DEFINER membership helpers avoid recursive RLS policies on chat_members.
 create or replace function public.is_chat_member(p_conversation_id uuid)
