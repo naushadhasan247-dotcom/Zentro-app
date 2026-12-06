@@ -209,7 +209,7 @@ fun LiveStudioScreen(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "कैमरा लाइव चालू करने के लिए अनुमति (Permission) दें",
+                                text = "Allow camera access to start a live session.",
                                 fontSize = 12.sp,
                                 color = Color(0xFF8A94A6),
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -222,7 +222,7 @@ fun LiveStudioScreen(
                                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF0055)),
                                 shape = RoundedCornerShape(12.dp)
                             ) {
-                                Text("कैमरा चालू करें (Enable Camera)", fontWeight = FontWeight.Bold)
+                                Text("Enable Camera", fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -303,7 +303,7 @@ fun LiveStudioScreen(
             // End Live Button
             IconButton(
                 onClick = {
-                    viewModel.showToast("Preview बंद हुआ। Live streaming backend configure नहीं है।")
+                    viewModel.showToast("Preview closed.")
                     onBack()
                 },
                 modifier = Modifier
