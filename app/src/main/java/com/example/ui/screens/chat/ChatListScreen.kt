@@ -563,8 +563,8 @@ fun ChatListScreen(
             },
             text = {
                 Text(
-                    if (isDelete) "${target.participantName} की चैट और सारे मैसेज हमेशा के लिए हट जाएँगे।"
-                    else "${target.participantName} के साथ के सारे मैसेज हट जाएँगे, कॉन्टैक्ट बना रहेगा।",
+                    if (isDelete) "The chat and all messages with ${target.participantName} will be permanently deleted."
+                    else "All messages with ${target.participantName} will be deleted. The contact will remain.",
                     color = Color(0xFFB4BDD0)
                 )
             },

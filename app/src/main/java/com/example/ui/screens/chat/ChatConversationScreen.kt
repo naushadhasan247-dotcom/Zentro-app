@@ -112,7 +112,7 @@ fun ChatConversationScreen(
     ) { uri: Uri? ->
         if (uri != null) {
             customWallpaperUri = uri.toString()
-            viewModel.showToast("📸 फोटो गैलरी से चुनी गई! अब यह 3D में घूमेगी।")
+            viewModel.showToast("Photo selected from gallery.")
         }
     }
 
@@ -190,7 +190,7 @@ fun ChatConversationScreen(
                 }
 
                 Text(
-                    text = "चैट सुरक्षा लॉक (${session.participantName})",
+                    text = "Chat security lock (${session.participantName})",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                     color = ZentroTextPrimary
@@ -252,7 +252,7 @@ fun ChatConversationScreen(
                         }
 
                         if (pinError) {
-                            Text("गलत पिन! डिफ़ॉल्ट: 1234", color = Color(0xFFFF5252), fontSize = 12.sp)
+                            Text("Incorrect PIN. Try again.", color = Color(0xFFFF5252), fontSize = 12.sp)
                         }
 
                         // PIN Keypad
@@ -570,12 +570,13 @@ fun ChatConversationScreen(
 
                     PremiumCallAction(
                         imageVector = Icons.Default.Call,
+                        artRes = com.example.R.drawable.nestroflox_audio_call_art,
                         description = "Audio call",
                         enabled = mutualFollow,
                         testTag = "webrtc_audio_call_button",
                         onClick = {
                             if (!mutualFollow) {
-                                viewModel.showToast("🔒 Follow Back आवश्यक है! ${session.participantName} के साथ Mutual Follow होने पर ही ऑडियो कॉल अनलॉक होगी।")
+                                viewModel.showToast("Follow each other to unlock audio calling.")
                             } else {
                                 onStartCall(session.participantName, false)
                             }
@@ -586,12 +587,13 @@ fun ChatConversationScreen(
 
                     PremiumCallAction(
                         imageVector = Icons.Default.Videocam,
+                        artRes = com.example.R.drawable.nestroflox_video_call_art,
                         description = "Video call",
                         enabled = mutualFollow,
                         testTag = "webrtc_call_button",
                         onClick = {
                             if (!mutualFollow) {
-                                viewModel.showToast("🔒 Follow Back आवश्यक है! ${session.participantName} के साथ Mutual Follow होने पर ही वीडियो कॉल अनलॉक होगी।")
+                                viewModel.showToast("Follow each other to unlock video calling.")
                             } else {
                                 onStartCall(session.participantName, true)
                             }
@@ -753,9 +755,9 @@ fun ChatConversationScreen(
                         }
                         Text(
                             text = if (!isFollowing)
-                                "${session.participantName} को Follow करें। आप दोनों के एक-दूसरे को Follow करने पर चैट और कॉल अनलॉक होंगे."
+                                "Follow ${session.participantName}. Chat and calls unlock when you follow each other."
                             else
-                                "आपने Follow कर लिया है। ${session.participantName} के Follow Back करते ही चैट और कॉल अनलॉक हो जाएंगे.",
+                                "You are following ${session.participantName}. Chat and calls unlock when they follow you back.",
                             fontSize = 10.5.sp,
                             color = Color(0xFF9EA7C4),
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -970,7 +972,7 @@ fun ChatConversationScreen(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "3D वॉलपेपर व गैलरी फोटो सेटिंग्स",
+                        text = "3D wallpaper and gallery settings",
                         color = Color.White,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold
@@ -989,7 +991,7 @@ fun ChatConversationScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "✨ 3D लाइव रोटेशन प्रीव्यू:",
+                                text = "3D live rotation preview:",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color(0xFF00E5FF)
@@ -1069,13 +1071,13 @@ fun ChatConversationScreen(
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Column {
                                     Text(
-                                        text = "+ अपनी गैलरी से फोटो चुनें (Pick Gallery Photo)",
+                                        text = "+ Choose a photo from your gallery",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = Color.White
                                     )
                                     Text(
-                                        text = if (customWallpaperUri != null) "गैलरी फोटो चुनी हुई है (Active)" else "फोन की गैलरी से कोई भी फोटो 3D में लगाएं",
+                                        text = if (customWallpaperUri != null) "Gallery photo selected (Active)" else "Apply any gallery photo as a 3D wallpaper",
                                         fontSize = 10.sp,
                                         color = Color(0xFF00E5FF)
                                     )
@@ -1087,7 +1089,7 @@ fun ChatConversationScreen(
                     // 3. 4K STUDIO SAMPLE PHOTOS ROW
                     item {
                         Text(
-                            text = "या 4K स्टूडियो सैंपल फोटो चुनें:",
+                            text = "Or choose a 4K Studio sample image:",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
                             color = Color(0xFF8A93B2)
@@ -1157,7 +1159,7 @@ fun ChatConversationScreen(
                                         color = Color.White
                                     )
                                     Text(
-                                        text = if (is3dEnabled) "3D में लगातार घूमेगा" else "स्थिर (Normal Static HD)",
+                                        text = if (is3dEnabled) "Continuous 3D rotation" else "Static HD",
                                         fontSize = 10.sp,
                                         color = Color(0xFF00E5FF)
                                     )
@@ -1182,7 +1184,7 @@ fun ChatConversationScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "वॉलपेपर ब्राइटनेस / डार्कनेस:",
+                                    text = "Wallpaper brightness:",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
@@ -1208,8 +1210,8 @@ fun ChatConversationScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text("डार्क (मैसेज साफ दिखेंगे)", fontSize = 9.sp, color = Color.Gray)
-                                Text("ब्राइट (चमकीला)", fontSize = 9.sp, color = Color.Gray)
+                                Text("Dark (clearer messages)", fontSize = 9.sp, color = Color.Gray)
+                                Text("Bright", fontSize = 9.sp, color = Color.Gray)
                             }
                         }
                     }
@@ -1229,7 +1231,7 @@ fun ChatConversationScreen(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF2A85))
                 ) {
-                    Text("वॉलपेपर सेट करें (Apply)", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("Apply wallpaper", color = Color.White, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -1499,6 +1501,7 @@ private fun ChatMediaImage(mediaUrl: String?) {
 @Composable
 private fun PremiumCallAction(
     imageVector: androidx.compose.ui.graphics.vector.ImageVector,
+    artRes: Int? = null,
     description: String,
     enabled: Boolean,
     testTag: String,
@@ -1595,14 +1598,21 @@ private fun PremiumCallAction(
                     )
                 )
         )
-        Icon(
-            imageVector = imageVector,
-            contentDescription = description,
-            tint = Color(0xFF40164F).copy(alpha = if (enabled) 0.9f else 0.55f),
-            modifier = Modifier
-                .offset(x = 1.dp, y = 1.5.dp)
-                .size(25.dp)
-        )
+        if (artRes != null) {
+            Image(
+                painter = painterResource(artRes),
+                contentDescription = description,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().clip(CircleShape).graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+            )
+        } else {
+            Icon(
+                imageVector = imageVector,
+                contentDescription = description,
+                tint = Color(0xFF40164F).copy(alpha = if (enabled) 0.9f else 0.55f),
+                modifier = Modifier.offset(x = 1.dp, y = 1.5.dp).size(25.dp)
+            )
+        }
         Icon(
             imageVector = imageVector,
             contentDescription = null,
