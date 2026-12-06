@@ -51,9 +51,9 @@ class DirectMediaDownloader(private val context: Context) {
         val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_").trim('.', '_')
             .ifBlank { "zentro_video" }
         val publicDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES)
-        val zentroDir = File(publicDir, "Zentro")
+        val zentroDir = File(publicDir, "Nestroflox")
         if (!zentroDir.exists() && !zentroDir.mkdirs()) {
-            throw IOException("Could not create the Movies/Zentro directory")
+            throw IOException("Could not create the Movies/Nestroflox directory")
         }
         val targetFile = File(zentroDir, "$safeName.mp4").let { desired ->
             if (desired.exists()) File(zentroDir, "${safeName}_${System.currentTimeMillis()}.mp4") else desired
@@ -107,7 +107,7 @@ class DirectMediaDownloader(private val context: Context) {
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_SUBJECT, videoTitle)
-            putExtra(Intent.EXTRA_TEXT, "$caption\n\nWatch in Ultra 4K 60FPS on Zentro Studio!")
+            putExtra(Intent.EXTRA_TEXT, "$caption\n\nWatch on Nestroflox!")
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
         }
         context.startActivity(Intent.createChooser(shareIntent, "Share 4K Reel via").apply {

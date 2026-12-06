@@ -11,11 +11,11 @@ import android.widget.Toast
 class ZentroDeviceAdminReceiver : DeviceAdminReceiver() {
     override fun onEnabled(context: Context, intent: Intent) {
         super.onEnabled(context, intent)
-        Toast.makeText(context, "Zentro 4K Emergency Panic Lockdown Provisioned", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "Nestroflox Emergency Lock Enabled", Toast.LENGTH_SHORT).show()
     }
 
     override fun onDisabled(context: Context, intent: Intent) {
         super.onDisabled(context, intent)
-        Toast.makeText(context, "Zentro Panic Lockdown Disabled", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "Nestroflox Emergency Lock Disabled", Toast.LENGTH_SHORT).show()
     }
 }

@@ -30,7 +30,7 @@ class GeminiChatService {
         val anonKey = AppConfig.supabaseAnonKey
         val accessToken = com.example.data.remote.SupabaseClient.currentAccessToken
         if (baseUrl.isBlank() || anonKey.isBlank() || accessToken.isNullOrBlank()) {
-            return@withContext Result.failure(IllegalStateException("AI सेवा के लिए Supabase में साइन-इन आवश्यक है।"))
+            return@withContext Result.failure(IllegalStateException("Sign in to use the AI service."))
         }
 
         try {
