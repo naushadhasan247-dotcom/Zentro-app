@@ -2,6 +2,7 @@ package com.example.ui.screens.camera
 
 import android.Manifest
 import android.content.Context
+import android.net.Uri
 import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -53,7 +54,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
-import coil.compose.AsyncImage
 import com.example.data.model.CameraFilter
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.ZentroViewModel
@@ -77,7 +77,8 @@ enum class CameraResolutionMode(val label: String, val badge: String) {
 fun CameraStudioScreen(
     viewModel: ZentroViewModel,
     onBack: () -> Unit,
-    initialMode: CameraCaptureMode = CameraCaptureMode.PHOTO
+    initialMode: CameraCaptureMode = CameraCaptureMode.PHOTO,
+    isStory: Boolean = false
 ) {
     val context = LocalContext.current
     val selectedFilter by viewModel.selectedFilter.collectAsState()
@@ -105,6 +106,9 @@ fun CameraStudioScreen(
     var activeRecording by remember { mutableStateOf<Recording?>(null) }
     var videoCaptureUseCase by remember { mutableStateOf<VideoCapture<Recorder>?>(null) }
     var imageCaptureUseCase by remember { mutableStateOf<ImageCapture?>(null) }
+    val storyMediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null && isStory) viewModel.publishStory(uri) { if (it) onBack() }
+    }
 
     // Studio Face Mode (Allows testing 60 filters on real faces instead of emulator test cards)
     var useStudioModelMode by remember { mutableStateOf(false) }
@@ -912,7 +916,7 @@ fun CameraStudioScreen(
                         .clip(RoundedCornerShape(10.dp))
                         .background(ZentroSurfaceVariant)
                         .border(1.2.dp, Color(0xFF32284D), RoundedCornerShape(10.dp))
-                        .clickable { viewModel.showToast("Opening 4K Studio Gallery") },
+                        .clickable { storyMediaPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
                     contentAlignment = Alignment.Center
                 ) {
                     Image(
@@ -946,7 +950,7 @@ fun CameraStudioScreen(
                                         object : ImageCapture.OnImageSavedCallback {
                                             override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
                                                 viewModel.showToast("Photo captured. Processing upload…")
-                                                viewModel.uploadCapturedFile(photoFile, "फोटो")
+                                                if (isStory) viewModel.publishStory(Uri.fromFile(photoFile)) { if (it) onBack() } else viewModel.uploadCapturedFile(photoFile, "Photo")
                                             }
                                             override fun onError(exception: ImageCaptureException) {
                                                 viewModel.showToast("Photo capture failed: ${exception.message ?: "camera error"}")
@@ -1011,7 +1015,7 @@ fun CameraStudioScreen(
                                                             isRecording = false
                                                             if (!event.hasError()) {
                                                                 viewModel.showToast("Video recorded. Processing upload…")
-                                                                viewModel.uploadCapturedFile(videoFile, "वीडियो")
+                                                                if (isStory) viewModel.publishStory(Uri.fromFile(videoFile)) { if (it) onBack() } else viewModel.uploadCapturedFile(videoFile, "Video")
                                                             } else {
                                                                 viewModel.showToast("Video recording failed: ${event.cause?.message ?: "recording error"}")
                                                             }
@@ -1057,7 +1061,7 @@ fun CameraStudioScreen(
                                     Brush.sweepGradient(listOf(ZentroCyan, ZentroPurple, ZentroGold, ZentroCyan))
                                 )
                                 .clickable {
-                                    viewModel.showToast("Story publishing is not configured. No story was created.")
+                                    storyMediaPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                                 }
                                 .padding(4.dp)
                                 .testTag("publish_3d_story_button"),
@@ -1081,23 +1085,20 @@ fun CameraStudioScreen(
                     }
                 }
 
-                // Publish / Quick Story Post Button
-                IconButton(
-                    onClick = {
-                        viewModel.showToast("Story publishing is not configured. No story was created.")
-                    },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF00E5FF).copy(alpha = 0.2f))
-                        .border(1.2.dp, Color(0xFF00E5FF), CircleShape)
-                        .testTag("publish_quick_story_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Publish,
-                        contentDescription = "Post Story",
-                        tint = Color(0xFF00E5FF)
-                    )
+                if (isStory) {
+                    IconButton(
+                        onClick = {
+                            storyMediaPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF00E5FF).copy(alpha = 0.2f))
+                            .border(1.2.dp, Color(0xFF00E5FF), CircleShape)
+                            .testTag("publish_quick_story_button")
+                    ) {
+                        Icon(Icons.Default.Publish, contentDescription = "Post Story", tint = Color(0xFF00E5FF))
+                    }
                 }
             }
         }
