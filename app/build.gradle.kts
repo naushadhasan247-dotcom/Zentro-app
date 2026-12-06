@@ -114,13 +114,18 @@ android {
       buildConfigField("String", "ADMOB_INTERSTITIAL_UNIT_ID", "\"ca-app-pub-3940256099942544/1033173712\"")
       resValue("string", "admob_app_id", "ca-app-pub-3940256099942544~3347511713")
     }
-    release {
-      buildConfigField("boolean", "ADS_TEST_MODE", "false")
-      isCrunchPngs = false
-      isMinifyEnabled = false
-      proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-      signingConfig = signingConfigs.getByName("release")
-    }
+            release {
+            buildConfigField("boolean", "ADS_TEST_MODE", "false")
+            isCrunchPngs = true
+            isMinifyEnabled = true
+            isShrinkResources = true
+            ndk {
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            }
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName("release")
+        }
+
   }
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_11
